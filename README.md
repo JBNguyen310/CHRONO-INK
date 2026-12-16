@@ -1,11 +1,11 @@
 # CHRONO INK — Mực Thời Gian
 
-A 2D time-loop puzzle platformer (HTML5 Canvas, single file).
+Game giải đố đi cảnh vòng lặp thời gian (HTML5 Canvas, 1 file duy nhất).
 
-- `index.html` — **the game**, a single self-contained file (the images are embedded as base64). Open it directly in a browser.
-- `src/chrono-ink.html` — editable source code (image placeholders `__ASSET_*__`).
-- `assets/` — the 3 original sprite sheets (Zero, Bóng Ma, tileset).
-- `tools/build.py` — packages `src` + `assets` → `index.html`: `python3 tools/build.py`
-- `tools/verify-level1.js` — Playwright bot that plays Trang I to the end and tests the cheat paths.
+- `index.html` — **bản chơi**, 1 file tự chứa (ảnh đã nhúng base64). Mở trực tiếp bằng trình duyệt.
+- `src/chrono-ink.html` — mã nguồn để chỉnh sửa (ảnh để dạng placeholder `__ASSET_*__`).
+- `assets/` — 3 sprite sheet gốc (Zero, Bóng Ma, tileset).
+- `tools/build.py` — đóng gói `src` + `assets` → `index.html`: `python3 tools/build.py`
+- `tools/verify-level1.js` — bot Playwright tự chơi hết Trang I và thử các đường gian lận.
 
-Controls: A/D or ←/→ move · W/↑/Space jump · R record/rewind Bóng Ma · Backspace respawn · Esc pause.
+Điều khiển: A/D hoặc ←/→ di chuyển · W/↑/Space nhảy · R ghi/tua Bóng Ma · Backspace hồi sinh · Esc tạm dừng.
