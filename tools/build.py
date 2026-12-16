@@ -5,7 +5,7 @@ root = pathlib.Path(__file__).resolve().parent.parent
 src = (root / "src" / "chrono-ink.html").read_text(encoding="utf-8")
 b64 = lambda p: base64.b64encode(p.read_bytes()).decode("ascii")
 
-for key, name in (("ZERO", "zero"), ("GHOST", "ghost"), ("TILES", "tiles")):
+for key, name in (("ZERO", "zero"), ("GHOST", "ghost"), ("TILES", "tiles"), ("TRAPS", "traps2")):
     src = src.replace(f'"__ASSET_{key}__"', f'"data:image/webp;base64,{b64(root / "assets" / f"{name}.webp")}"')
 
 RANGES = {

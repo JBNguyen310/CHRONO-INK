@@ -1,90 +1,107 @@
-# Trang II — Bậc Thang Của Những Kẻ Đã Khuất (bản thiết kế)
+# Trang II — Bậc Thang Của Những Kẻ Đã Khuất (bản đã làm)
 
-Ảnh concept: `docs/concept/trang2-concept.webp`. Ảnh bẫy: `assets/traps2.webp`.
-Cốt truyện: xem `docs/cot-truyen.md` (dòng Trang II).
+- Ảnh concept: `docs/concept/trang2-concept.webp`.
+- Bẫy: ống thác mực ở hàng 2, cột 1 của `assets/traps2.webp` ("Ảnh 4"). Ảnh được xóa nền trắng lúc chạy, giống 3 ảnh trước.
+- Khối đá: ô ở hàng 1, cột 4 của tileset.
+- Mã nguồn: `LEVEL2` trong `src/chrono-ink.html`.
+- Kiểm thử: `node tools/verify-level2.js`.
 
-Màn chơi đi từ trái sang phải qua 3 khu, đúng thứ tự trong concept. Mỗi khu có một đèn (Cột Mực) làm checkpoint.
+Bản đồ rộng 3000 × 1400, chia 3 khu, có 2 Đèn checkpoint.
 
-## Câu nói mở trang (Giọng nói từ lề giấy)
+Thông số vật lý dùng để tính:
+- Zero nhảy cao tối đa ≈ 131 px.
+- Thân Zero và Bóng Ma cao 44 px.
 
-> "Đừng ngoái nhìn lại. Những cái bóng phía sau chỉ là công cụ để nâng bước ngươi lên cao."
+## Luật mới của Trang II
 
-Câu này nối tiếp lời khen "đừng ngoái lại" ở Trang I. Giọng nói vẫn không nói dối, chỉ coi các cái bóng là đồ vật.
+1. **Bóng Ma hóa đá.** Khi đoạn ghi kết thúc, Bóng Ma không tan mà hóa đá mực ngay tại chỗ, kể cả khi đang lơ lửng giữa không trung.
+   - Nó làm bậc thang trong **8 giây** (≥ 6 giây như yêu cầu), sau đó vỡ vụn.
+   - Thanh xám trên đầu cho biết thời gian còn lại.
+   - Khi Zero giẫm lên, tiếng thì thầm lần lượt là:
+     1. "...ngươi đang giẫm lên ta..."
+     2. "...nặng quá..."
+     3. "...cứ giẫm đi... ta quen rồi..."
+2. **Tối đa 2 Bóng Ma.** Bóng cũ vẫn chạy tiếp chu kỳ của nó hoặc đứng làm bậc. Ghi bóng thứ 3 thì bóng cũ nhất vỡ.
+3. **Khối đá đẩy được.**
+   - Zero đẩy chậm (120 px/s), chỉ khi chân chạm đất.
+   - Bóng Ma đẩy y như lúc được ghi hình.
+   - Khối đá rơi theo trọng lực. Nếu rơi khỏi khu của nó thì vỡ và một khối mới rơi xuống chỗ cũ.
+   - **Tua lại (R) đưa khối đá về đúng vị trí lúc bắt đầu ghi.** Nhờ vậy Bóng Ma đẩy lại được đúng như đã ghi.
+4. **Thác mực ăn mòn.**
+   - Chảy 3,5 giây, ngắt 2 giây. Dòng mực có đầu và đuôi rơi thật (1600 px/s), nên chỗ thấp tắt muộn hơn chỗ cao.
+   - Trước khi phun, ống nhỏ vài giọt mực báo hiệu.
+   - Zero chạm dòng đang chảy thì tan và hồi sinh ở Đèn gần nhất.
+   - Dòng mực bị chặn từ vật cản cao nhất trở xuống: đá, Bóng Ma, hoặc nền đá. Tấm lưới sắt thì để mực chảy qua.
+   - Khối đá dưới dòng chảy mòn dần: sống được 3,6 giây bị mực xối. Bóng Ma đứng chắn chỉ chịu được 1,1 giây ("...bỏng quá...").
+5. **Bập bênh tính theo trọng lượng (mô-men).**
+   - Trọng lượng: Zero = 1, Bóng Ma = 0,5 ("nhẹ như tro"), khối đá = 2.
+   - Bên nào nặng hơn thì hạ xuống, nghiêng tối đa 25°. Hai bên bằng nhau thì nằm ngang.
+   - Hai đầu ván có gờ chặn đá.
 
-## Luật mới của Trang II: bóng ma hóa bậc thang
+## Khu 1 — Tháp Bóng Ma 3 tầng
 
-Ở Trang I, bóng ma phát lại xong thì đứng lại nhìn Zero rồi tan. Vì thế không thể chồng 2 bóng: khi ghi bóng thứ hai, bóng thứ nhất đã tan mất.
+Bức tường trơn cao **320 px**, gấp 2,4 lần tầm nhảy, không có bệ phụ. Đèn 1 đặt trên đỉnh.
 
-Ở Trang II, bóng ma phát lại xong **trong lúc đang đứng trên mặt đất** sẽ **hóa đá mực**:
-- Nó đông cứng tại chỗ, màu xám đá, mắt mờ dần, và Zero đứng lên được.
-- Nó tồn tại khoảng 15 giây, hoặc cho tới khi bóng thứ 4 ra đời thì bóng cũ nhất vỡ vụn.
-- Khi Zero giẫm lên, nó thì thầm: *"...ngươi đang giẫm lên ta..."*
-
-Đây chính là "bậc thang của những kẻ đã khuất": trang này dạy người chơi dùng chính mình làm bậc. Giọng nói khen điều đó, còn tiếng thì thầm cho thấy cái giá phải trả.
-
-HUD thêm ô **"Bóng ma: x/3 khả dụng"** như trong concept.
-
-## Khu 1 — Tháp Bóng Ma 3 Tầng
-
-Có 2 bậc tường, đèn checkpoint đặt trên đỉnh.
-
-Thông số hiện tại: nhảy tối đa ≈131 px, thân cao 44 px.
-
-| Bậc | Cao | Nhảy không | Trên 1 bóng | Trên 2 bóng |
-|---|---|---|---|---|
-| Bậc 1 | 155 px | 131 → **thiếu 24** | 175 → **thừa 20** | — |
-| Bậc 2 (tính từ bậc 1) | 196 px | — | 175 → **thiếu 21** | 219 → **thừa 23** |
-
-- Bậc 1 dạy cách dùng 1 bóng hóa đá.
-- Bậc 2 bắt buộc chồng 2 bóng: bóng 1 đứng sát tường, bóng 2 nhảy lên đầu bóng 1, Zero nhảy lên bóng 2.
-- Ký ức 1/2 đặt trên đỉnh tháp: Người Vẽ tẩy hình một người bạn, vẽ lại mãi không xong.
-
-## Khu 2 — Thác Mực Ăn Mòn & Khối Đá Đẩy
-
-- **Vòi 1** đổ thác mực đỏ xuống. Mực lan thành dòng chảy dọc rãnh sàn, phủ kín lối đi phía bên phải nên không đi qua được.
-- **Khối đá** cần **2 người đẩy**. Zero đẩy một mình thì đá không nhúc nhích.
-  - Cách làm: ghi một bóng đẩy đá, tua lại, rồi Zero đẩy cùng bóng.
-  - Khi đá vào dưới vòi, dòng mực bị chặn. Rãnh khô trong khoảng 1 giây và lối đi mở ra.
-  - Đá bị mực ăn mòn dần: sau khoảng 20 giây nó vỡ và thác chảy lại. Nếu chết, khu này được đặt lại.
-- **Vòi 2** đổ xuống một khe vực và chảy **theo nhịp** (≈2 giây chảy / 2 giây tắt). Zero nhảy qua khe trong lúc vòi tắt. Đây là thử thách nhịp điệu, không cần bóng.
-- Một hình người bị tẩy dở đứng cạnh khối đá, làm "những kẻ đã khuất" hiện rõ.
-
-## Khu 3 — Bập Bênh Đối Trọng & Cửa Thoát
-
-- Bập bênh bắc qua hố gai đỏ.
-  - **Đầu phải** gắn sẵn khối đá nặng 2 đơn vị.
-  - **Đầu trái** có nút bấm.
-  - Zero và bóng ma mỗi người nặng 1. Bên nào nặng hơn thì hạ xuống; hai bên bằng nhau thì bập bênh nằm ngang.
-- Cửa thoát nằm trên gờ cao bên phải. Cửa chỉ mở khi có người **đứng giữ nút** ở đầu trái.
-- Lời giải:
-  1. Ghi một bóng đứng lên nút. Đầu trái vẫn nhô lên, vì 1 nhẹ hơn 2.
-  2. Tua lại. Zero đi qua bập bênh sang đầu phải, trèo lên khối đá như một bậc, rồi nhảy lên gờ cửa trong lúc bóng còn giữ nút.
-- Gờ cửa không với tới được nếu đứng trên mặt ván. Chỉ đứng trên khối đá mới tới được, nên người chơi phải nhận ra khối đá chính là bậc thang.
-- Ký ức 2/2 đặt cạnh cửa.
-
-## Bộ bẫy `traps2.webp`: chia theo GDD
-
-| Sprite | Dùng ở | Lý do |
+| Cách leo | Chân Zero lên tới | Kết quả |
 |---|---|---|
-| Thác mực / vòi | **Trang II** (2 vòi) | Đúng concept |
-| Bánh răng gai | Trang IV | GDD: "bánh răng" và hy sinh bóng trong bánh răng |
-| Chùy xích | Trang IV | GDD: "bẫy xích" |
-| Tháp laser | Trang III | Hai tháp đối xứng; thân bóng chắn tia |
-| Quạt gió | Trang V | "Tháp gió cao" giam Bóng Quá Khứ |
-| Glitch | Trang IV | Trang II chỉ có một cảnh lóe đôi mắt đỏ trong bóng tối ở đoạn chuyển trang |
+| Nhảy không | 131 | ✗ |
+| Đứng trên 2 bóng chồng | 219 | ✗ (bot: thiếu 100 px) |
+| Cưỡi 1 bóng đang nhảy rồi hóa đá ở đỉnh | 306 | ✗ (bot: thiếu 13 px) |
+| **Cưỡi Bóng Ma 2 bật lên từ đầu Bóng Ma 1, hóa đá ở đỉnh** | **350** | ✓ (dư 31 px) |
 
-## Việc kỹ thuật khi xây
+Lời giải:
+1. Ghi Bóng Ma 1 chạy sát chân tường và đứng yên. Nó hóa đá làm bậc 1.
+2. Nhảy lên đầu Bóng Ma 1 rồi bấm R. Đứng chờ một nhịp, bật nhảy, và **bấm R ngay đỉnh cú nhảy**. Bóng Ma 2 sẽ hóa đá giữa không trung, thành bậc 2.
+3. Sau khi tua lại, Zero lại đứng trên đầu Bóng Ma 1. Nhảy lên đầu Bóng Ma 2 trước khi nó bật lên. Nó nâng Zero lên rồi hóa đá. Zero nhảy lên đỉnh tường.
 
-- Thêm `traps2.webp` vào `tools/build.py` và đưa qua cùng bộ lọc xóa nền trắng. Có sẵn khung vector dự phòng.
-- Cơ chế mới cần làm:
-  - bóng hóa đá;
-  - khối đá đẩy cần nhiều người;
-  - dòng mực chảy và bị chặn;
-  - vòi chảy theo nhịp;
-  - bập bênh tính theo trọng lượng (thay cho máy trạng thái của Trang I);
-  - nút bấm gắn trên bập bênh.
-- Hệ thống màn chơi tách thành `LEVELS[]` để Trang I và Trang II dùng chung engine. Trang I giữ nguyên cách bóng tan như cũ.
-- Bot Playwright:
-  - chạy hết lời giải;
-  - thử các cách gian lận: leo bậc 2 bằng 1 bóng, đẩy đá một mình, mở cửa mà không có bóng;
-  - kiểm tra không có chỗ nào kẹt.
+Bấm R lệch khỏi đỉnh cú nhảy **±0,15 giây** vẫn qua được (bot đã kiểm).
+
+## Khu 2 — Chặn Thác Mực Ăn Mòn
+
+- Hành lang phía dưới: thác 1, rồi hố gai rộng 120 px, rồi thác 2.
+- Hai thác chảy **lệch pha 2,75 giây**, nên không bao giờ cùng ngắt. Bot đã thử 56 thời điểm nhảy khác nhau và chết cả 56 lần.
+- Phía trên hành lang là lối đi lát đá, có tấm lưới sắt ngay dưới vòi 1. Một cột đá chặn khối đá đúng trên tấm lưới.
+
+Lời giải:
+1. Trên đỉnh tháp, bấm R, nhảy qua giếng và đẩy khối đá lên tấm lưới. Bấm R để tua lại.
+2. Khối đá về chỗ cũ, còn Bóng Ma đẩy lại nó lên lưới. Lúc đó thác 1 bị chặn từ tấm lưới trở xuống.
+3. Zero thả mình xuống giếng, chờ ở mép hố, canh lúc thác 2 ngắt thì nhảy qua.
+
+Đèn 2 đặt sau hành lang.
+
+## Khu 3 — Cân Bằng Bập Bênh & Khóa Cổng
+
+- Vực gai rộng 440 px. Bập bênh dài 440 px bắc ngang vực.
+- Bên trái, trên gờ cao 200 px, có **nút giữ cửa**:
+  - Từ bờ trái: thiếu 69 px.
+  - Từ đầu ván trái khi ván nâng lên hết cỡ: dư 20 px.
+- **Khối đá nằm bên phải vực**, cạnh cửa thoát.
+
+Lời giải:
+1. Đi qua bập bênh sang bờ phải, nhảy qua khối đá, rồi đẩy nó xuống đầu phải của ván. Ván nghiêng phải, đầu trái nhấc cao.
+2. Đi ngược lên đầu ván trái, bấm R, nhảy lên gờ, đứng lên nút, bấm R.
+3. Bóng Ma giữ nút, cửa mở trong 8 giây. Zero chạy xuống ván, nhảy qua khối đá, lao vào cửa.
+
+Tự đứng giữ nút rồi chạy thì cửa đóng ngay khi rời nút. Bóng Ma chỉ nặng 0,5 nên không thay được khối đá làm đối trọng.
+
+## Mạch truyện Trang II
+
+- **Mở trang**, giọng nói nói kiểu đánh máy: "Đừng ngoái nhìn lại. Những cái bóng phía sau chỉ là công cụ để nâng bước ngươi lên cao." Zero thấy dưới chân vách toàn những hình người bị tẩy dở.
+- **Trong trang:**
+  - Bóng hóa đá thì thầm khi bị giẫm.
+  - Giọng nói khen: "chúng tự biết thân phận mình".
+  - Mảnh ký ức 1/2 nằm trên lối đi lát đá: Người Vẽ tẩy đi hình người bạn.
+  - Mảnh ký ức 2/2 nằm trên gờ nút: "những kẻ đã khuất xếp hàng dưới chân ta... chưa bao giờ hỏi chúng có đau không". Mảnh này nối Người Vẽ với việc Zero giẫm lên chính mình.
+- **Giữa Trang II và III:**
+  - Zero nhận ra những bức tượng có đôi mắt giống mình.
+  - Tiếng thì thầm đếm số bậc thang.
+  - Đôi mắt đỏ lóe ở mép trang, báo trước Glitch của Trang IV.
+  - Giọng nói nhắc tới Trang III: "có kẻ bắt chước từng bước ngươi đi".
+
+## Các bẫy còn lại trong Ảnh 4 (để dành)
+
+| Sprite | Dự kiến dùng |
+|---|---|
+| Bánh răng gai, chùy xích, Glitch | Trang IV |
+| Tháp laser | Trang III |
+| Quạt gió | Trang V |

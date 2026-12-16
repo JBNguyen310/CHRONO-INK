@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>CHRONO INK — Mực Thời Gian</title>
-<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard. You guide Zero, a living ink drop, across a dark, smoke-stained sketchbook page lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down a seesaw and serves as a platform. Page I has an elevator, a spike pit seesaw and a double-gated exit; a puzzle platformer in the vein of time-clone games.">
+<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Keys 1 and 2 jump between pages.">
 <style>
 /*__FONTS__*/
   html,body{margin:0;height:100%;background:#1C1C1C;overflow:hidden;}
@@ -18,12 +18,14 @@
 'use strict';
 /* =====================================================================
    CHRONO INK — Mực Thời Gian
-   Single-file HTML5 Canvas game. Trang I: "Đường Cong Ký Ức".
+   Single-file HTML5 Canvas game.
+   Trang I: "Đường Cong Ký Ức" · Trang II: "Bậc Thang Của Những Kẻ Đã Khuất".
    ===================================================================== */
 const ASSET_SRC = {
   zero:  "__ASSET_ZERO__",
   ghost: "__ASSET_GHOST__",
-  tiles: "__ASSET_TILES__"
+  tiles: "__ASSET_TILES__",
+  traps: "__ASSET_TRAPS__"     // Ảnh 4 — expanded trap sheet (ink fall, gear, mace, laser, fan, Glitch)
 };
 
 (() => {
@@ -51,6 +53,12 @@ const BODY_W = 28, BODY_H = 44;     // Zero & ghost hitbox
 const SPR_SCALE = 0.27;             // sprite-sheet px → world px
 const RES = 2.5;                    // pre-render resolution multiplier
 const TILE = 40;
+// Trang II mechanics
+const PUSH_SPEED = 120;             // Zero pushing a stone block (px/s)
+const INK_SPEED = 1600;             // how fast an ink fall's head / tail travels (px/s)
+const STONE_CORRODE = 3.6;          // seconds a stone survives under a running ink fall
+const GHOST_CORRODE = 1.1;          // seconds a ghost survives under a running ink fall
+const W_ZERO = 1, W_GHOST = 0.5, W_STONE = 2;   // seesaw weights (Trang II): ghosts are light as ash
 
 /* ------------------------------------------------------------------ *
  * 1. UTILS
@@ -91,7 +99,8 @@ const KEYMAP = {
   KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right',
   KeyW:'jump', ArrowUp:'jump', Space:'jump',
   KeyR:'rec', Backspace:'respawn', Enter:'confirm', NumpadEnter:'confirm',
-  Escape:'pause', Backquote:'debug', KeyM:'mute'
+  Escape:'pause', Backquote:'debug', KeyM:'mute',
+  Digit1:'lv1', Digit2:'lv2', Numpad1:'lv1', Numpad2:'lv2'      // quick page select (testing)
 };
 const heldCodes = new Set();
 const virtualHeld = new Set();     // used by the test API
@@ -137,6 +146,11 @@ const TILE_RECTS = {
   btnUp: [64,891,151,76], btnDown: [279,833,151,134],
   leverOff: [486,841,127,125], leverOn: [657,841,127,127],
   lantern: [832,797,128,172]
+};
+// Ảnh 4 — row 2, col 1: red ink pipe. Pipe body (mouth on the right) and the splash pool.
+const TRAP_RECTS = {
+  inkPipe: [100, 392, 92, 100],
+  inkSplash: [110, 590, 330, 110]
 };
 
 function loadImage(src) {
@@ -260,6 +274,20 @@ function buildSpriteArt(sheets) {
   ART.tiles = { tops, corner, cornerR, bodies };
   for (const c of [...tops, corner, cornerR, ...bodies]) grade(c, 0.66, 0.45);
   for (const k of ['doorClosed', 'btnUp', 'leverOff', 'lanternOff']) grade(ART.props[k].c, 0.82, 0.7);
+  // pushable ink block: stone tile row 1, col 4 of the tileset
+  ART.stoneBlock = grade(crop(T, ...S[3], cell, cell), 0.74, 0.55);
+  // Ảnh 4 — the red ink pipe, turned so its mouth points down, and its splash pool
+  ART.traps = null;
+  if (sheets.traps) {
+    const X = sheets.traps, [px, py, pw, ph] = TRAP_RECTS.inkPipe, k = 46 / ph;
+    const body = crop(X, px, py, pw, ph, pw * k * RES, ph * k * RES);
+    const pc = mkCanvas(ph * k * RES, pw * k * RES), pg = pc.getContext('2d');
+    pg.translate(pc.width, 0); pg.rotate(Math.PI / 2); pg.drawImage(body, 0, 0);
+    grade(pc, 0.8, 0.6);
+    const [sx, sy, sw, sh] = TRAP_RECTS.inkSplash, spw = 100, sph = spw * sh / sw;
+    const sc = crop(X, sx, sy, sw, sh, spw * RES, sph * RES); grade(sc, 0.86, 0.95);
+    ART.traps = { pipe: { c: pc, w: ph * k, h: pw * k }, splash: { c: sc, w: spw, h: sph } };
+  }
 }
 
 /* ---------- vector fallback art (crisp, no image access needed) ---------- */
@@ -291,6 +319,15 @@ function buildVectorArt() {
   const tops = [stoneTop(1, false), stoneTop(2, false), stoneTop(3, true)];
   const corner = stoneTop(4, false);
   ART.tiles = { tops, corner, cornerR: corner, bodies: [stoneBody(1), stoneBody(2), stoneBody(3), stoneBody(4)] };
+  ART.stoneBlock = (() => {
+    const c = mkCanvas(cell, cell), g = c.getContext('2d'); g.scale(RES, RES);
+    g.fillStyle = '#4b4843'; g.fillRect(1, 1, 38, 38); g.fillStyle = '#6d6a62'; g.fillRect(1, 1, 38, 9);
+    g.fillStyle = 'rgba(92,110,70,.6)'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(6 + i * 7, 9 + hash2(i, 4) * 4, 2.4, 0, 7); g.fill(); }
+    g.strokeStyle = COL.ink; g.lineWidth = 1.8; g.strokeRect(1, 1, 38, 38);
+    g.lineWidth = 0.9; g.beginPath(); g.moveTo(8, 18); g.lineTo(18, 24); g.lineTo(15, 36); g.moveTo(26, 14); g.lineTo(32, 28); g.stroke();
+    return c;
+  })();
+  ART.traps = null;
   const vprop = (ww, wh, fn, sink = 0) => { const c = mkCanvas(ww * RES, wh * RES), g = c.getContext('2d'); g.scale(RES, RES); fn(g, ww, wh); return { c, w: ww, h: wh, sink }; };
   const door = open => (g, w, h) => {
     g.lineJoin = 'round';
@@ -497,7 +534,7 @@ function drawPaper(g, px, py) {
  *   so the corridor before the gates always connects back to B / S1
  * ------------------------------------------------------------------ */
 const LEVEL1 = {
-  id: 1, page: 'Trang I', title: 'Đường Cong Ký Ức', W: 2600, H: 1200,
+  id: 1, page: 'Trang I', roman: 'I', title: 'Đường Cong Ký Ức', W: 2600, H: 1200,
   start: { x: 110, y: 1040 },
   solids: [
     [0, 0, 40, 1200], [2560, 0, 40, 1200],     // world borders
@@ -516,7 +553,7 @@ const LEVEL1 = {
   hazards: [[1440, 852, 400, 28]],
   spikeArt: [1440, 880, 400],                 // x, floorY, width
   elevator: { x: 860, w: 120, top: 680, bottom: 1040, speed: 180, button: 'A' },
-  seesaw: { px: 1640, py: 670, half: 160, maxDeg: 20, speedDeg: 80 },
+  seesaw: { px: 1640, py: 670, half: 160, maxDeg: 20, speedDeg: 80, post: 880 },
   buttons: [{ id: 'A', x: 520, y: 1040 }, { id: 'B', x: 2035, y: 1040 }],
   levers: [{ id: 'C', x: 2322, y: 800 }],
   gates: [
@@ -566,6 +603,105 @@ const INTRO_LINES = [
   { who: 'narr', text: "Giọng nói từ lề giấy vang lên: 'Vượt qua 5 trang bản thảo, đánh bại Kẻ Xóa Sổ ở trang cuối, ngươi sẽ bước ra thế giới thực.'" },
   { who: 'voice', text: 'Một giọt mực đơn độc không thể tự mở lối. Hãy mượn sức mạnh từ chính quá khứ của ngươi...' }
 ];
+LEVEL1.intro = { page: 'Lời Mở Đầu', lines: INTRO_LINES };
+
+/* ------------------------------------------------------------------ *
+ * 6c. LEVEL 2 DATA — "TRANG II: BẬC THANG CỦA NHỮNG KẺ ĐÃ KHUẤT" (3000 × 1400)
+ * ------------------------------------------------------------------ *
+ *  New rule: a ghost whose recording ends does not fade — it petrifies
+ *  ("hóa đá mực") where it is, even in mid-air, and stays a step for 8 s.
+ *  At most 2 ghosts. Jump apex 131 px, ghost 44 px tall:
+ *   Zone 1  wall 320 px (2.4× the jump). Standing stack of 2 ghosts → 219,
+ *           riding 1 jumping ghost → 306 (both fail). Riding ghost 2 as it
+ *           jumps off ghost 1's head and petrifies at its apex → 350 (ok).
+ *   Zone 2  falls are out of phase (never both off) over one spike pit:
+ *           fall 1 must be blocked from the walkway above (stone on grate).
+ *   Zone 3  weight seesaw (Zero 1, ghost 0.5, stone 2): stone on the right
+ *           end lifts the left tip, the only step up to the button shelf.
+ * ------------------------------------------------------------------ */
+const LEVEL2 = {
+  id: 2, page: 'Trang II', roman: 'II', title: 'Bậc Thang Của Những Kẻ Đã Khuất', W: 3000, H: 1400,
+  start: { x: 150, y: 1320 },
+  maxGhosts: 2, freeze: 8,
+  solids: [
+    [0, 0, 40, 1400], [2960, 0, 40, 1400],     // world borders
+    [40, 1320, 600, 80],                       // zone 1 floor
+    [640, 1000, 120, 400],                     // the smooth wall (320 high) — Đèn 1 on top
+    [840, 1000, 400, 40],                      // walkway for the stone (= corridor ceiling)
+    [760, 1320, 480, 80],                      // corridor floor, left of the pit
+    [840, 640, 440, 40],                       // ceiling over the walkway (pipe 1)
+    [1280, 640, 560, 400],                     // rock: pillar that stops the stone + corridor ceiling (pipe 2)
+    [1240, 1360, 120, 40],                     // spike pit bottom
+    [1360, 1320, 480, 80],                     // corridor floor, right of the pit (Đèn 2)
+    [1840, 1240, 80, 160],                     // step
+    [1920, 1160, 320, 240],                    // left bank
+    [2160, 960, 80, 40],                       // high shelf with the door button
+    [2240, 1360, 440, 40],                     // chasm bottom
+    [2680, 1160, 280, 240]                     // right bank (exit)
+  ],
+  grates: [[1240, 1000, 40, 40]],             // iron grate: solid for bodies, ink pours through
+  hazards: [[1240, 1332, 120, 28], [2240, 1332, 440, 28]],
+  spikeArts: [[1240, 1360, 120], [2240, 1360, 440]],
+  falls: [
+    { x: 1260, top: 700, w: 30, period: 5.5, on: 3.5, offset: 0 },
+    { x: 1340, top: 1050, w: 30, period: 5.5, on: 3.5, offset: 2.75 }
+  ],
+  stones: [
+    { x: 1040, y: 960, bounds: [840, 1280, 0, 1010] },
+    { x: 2780, y: 1120, bounds: [1920, 2960, 0, 1300] }
+  ],
+  elevator: null,
+  seesaw: { mode: 'weight', px: 2460, py: 1160, half: 220, maxDeg: 25, speedDeg: 70, post: 1360 },
+  buttons: [{ id: 'D', x: 2200, y: 960 }],
+  levers: [],
+  gates: [],
+  door: { x: 2880, y: 1160, cond: 'button:D' },
+  checkpoints: [{ x: 690, y: 1000 }, { x: 1560, y: 1320 }],
+  wires: [{ cond: 'button:D', pts: [[2200, 982], [2236, 982], [2236, 900], [2880, 900], [2880, 1078]] }],
+  labels: [],
+  triggers: [
+    { once: true, rect: [40, 1180, 260, 140], speaker: 'Giọng nói từ lề giấy',
+      text: 'Trang II — Bậc Thang Của Những Kẻ Đã Khuất. Ở trang này, Bóng Ma không tan ngay: hết đoạn ghi, nó hóa đá mực và đứng yên làm bậc thang trong 8 giây — kể cả khi đang lơ lửng giữa không trung. Tối đa 2 Bóng Ma.' },
+    { once: true, rect: [430, 1180, 200, 140], speaker: 'Giọng nói từ lề giấy',
+      text: 'Bức tường cao gấp hai lần rưỡi tầm nhảy, không một bệ đỡ. Bậc 1: ghi Bóng Ma chạy sát chân tường rồi đứng yên, nhấn [R].' },
+    { once: true, rect: [640, 880, 120, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Hai thác mực đỏ chảy lệch nhịp — không bao giờ cùng ngắt — và hố gai nằm giữa. Mực ăn mòn mọi thứ nó chạm vào. Chỉ có đá là mòn chậm.' },
+    { once: true, rect: [840, 880, 200, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Đẩy khối đá lên tấm lưới dưới vòi thứ nhất, dòng mực sẽ bị chặn từ đó trở xuống. Nhưng đá mòn rất nhanh: để Bóng Ma đẩy, còn ngươi xuống giếng bên trái và chờ sẵn ở hành lang.' },
+    { once: true, rect: [1920, 1040, 200, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Nút trên gờ cao giữ cửa thoát mở. Bập bênh nghiêng về phía nặng hơn: khối đá bên kia vực nặng gấp đôi ngươi — còn Bóng Ma thì nhẹ như tro.' }
+  ],
+  events: {
+    firstFreeze: 'Nó hóa đá rồi. Bậc 2: leo lên vai nó, nhấn [R], đứng chờ một nhịp rồi bật nhảy — nhấn [R] ngay đỉnh cú nhảy để nó hóa đá giữa không trung. Tua lại xong, nhảy lên đầu Bóng Ma 2 trước khi nó bật lên: nó sẽ nâng ngươi tới đỉnh.',
+    stoneGone: 'Khối đá đã bị mực ăn mòn. Một khối khác sẽ rơi xuống chỗ cũ.'
+  },
+  memories: [
+    { id: 1, x: 900, y: 975, title: 'Mảnh ký ức 1/2 · nét chữ run run',
+      text: '"Hôm nay ta vẽ lại cậu ấy — người bạn duy nhất từng ngồi cạnh ta bên cửa sổ. Nét mắt sai, ta tẩy. Nét miệng sai, ta lại tẩy. Đến tối, trên giấy chỉ còn một vệt xám có hình người."' },
+    { id: 2, x: 2186, y: 934, title: 'Mảnh ký ức 2/2 · trang giấy mòn vẹt',
+      text: '"Mười lần vẽ, mười lần tẩy. Những hình cũ không biến mất hẳn — chúng đọng lại thành những kẻ đã khuất, xếp hàng dưới chân ta. Ta giẫm lên chúng để vẽ hình mới... và chưa bao giờ hỏi chúng có đau không."' }
+  ],
+  erased: [[300, 1320, 1], [1000, 1320, -1], [1640, 1320, 1], [2060, 1160, -1]],
+  whispers: { 1: '...ta cũng từng muốn lên tới đỉnh...', 2: '...đừng bỏ ta lại dưới này...', 4: '...ngươi đã tua lại bao nhiêu lần rồi...?' },
+  stepWhispers: ['...ngươi đang giẫm lên ta...', '...nặng quá...', '...cứ giẫm đi... ta quen rồi...'],
+  burnWhisper: '...bỏng quá...',
+  firstAbandon: 'Thấy chưa? Chúng tự biết thân phận mình: hóa đá làm bậc rồi vỡ vụn. Đừng ngoái lại.',
+  intro: { page: 'Trang II', lines: [
+    { who: 'voice', text: 'Đừng ngoái nhìn lại. Những cái bóng phía sau chỉ là công cụ để nâng bước ngươi lên cao.' },
+    { who: 'zero', text: 'Trang giấy này dựng đứng như vách đá. Và dưới chân vách... toàn là những hình người bị tẩy dở.' },
+    { who: 'whisper', text: '...những kẻ đã khuất... xếp thành bậc thang...' }
+  ] },
+  interlude: s => [
+    { who: 'voice', text: 'Trang II đã lật. Ngươi trèo cao thật đấy — cao hơn mọi nét vẽ từng nằm trên trang giấy này.' },
+    { who: 'zero', text: 'Những bức tượng mực ấy có đôi mắt giống hệt ta. Mỗi lần ta giẫm lên, ta nghe thấy chúng thở.' },
+    { who: 'whisper', text: `...${s.ghosts} bậc thang... ${s.ghosts} lần ngươi bỏ lại chính mình ở phía dưới...` },
+    { who: 'narr', glitch: true, text: 'Ở mép trang, trong một vệt tẩy đỏ sẫm, có thứ gì đó vừa mở mắt.' },
+    { who: 'voice', text: s.memories >= 2
+        ? 'Người Vẽ cũng từng giẫm lên những bản nháp cũ — đó là cách người ta tiến lên. Trang III đang chờ: ở đó, có kẻ bắt chước từng bước ngươi đi.'
+        : 'Đừng đếm những bậc thang. Trang III đang chờ: ở đó, có kẻ bắt chước từng bước ngươi đi.' }
+  ]
+};
+const LEVELS = [LEVEL1, LEVEL2];
 
 /* ------------------------------------------------------------------ *
  * 6b. AUDIO — procedural gloomy score + SFX (WebAudio, no files)
@@ -698,6 +834,11 @@ const AudioSys = (() => {
         case 'type': noise(t, 0.018, 'highpass', 3500 + Math.random() * 1500, 0.02); break;
         case 'ui': bell(74, t, 0.07); break;
         case 'memory': noise(t, 0.35, 'bandpass', 2200, 0.05, 900); [57, 62, 65].forEach((n, i) => bell(n + 12, t + 0.1 + i * 0.25, 0.08)); break;
+        case 'push': noise(t, 0.16, 'lowpass', 260 + Math.random() * 80, 0.09, 180); break;
+        case 'thud': noise(t, 0.25, 'lowpass', 160, 0.3, 60); tone(t, 70, 40, 0.25, 'sine', 0.12); break;
+        case 'crumble': noise(t, 0.6, 'bandpass', 900, 0.12, 200); noise(t + 0.05, 0.4, 'lowpass', 300, 0.12, 90); break;
+        case 'petrify': noise(t, 0.35, 'bandpass', 1400, 0.06, 500); tone(t, 330, 160, 0.3, 'triangle', 0.035); bell(57, t + 0.05, 0.05); break;
+        case 'gush': noise(t, 0.9, 'bandpass', 500, 0.07, 1300); noise(t, 0.6, 'lowpass', 220, 0.06, 120); break;
         case 'whisper': noise(t, 1.4, 'bandpass', 700, 0.07, 1400); noise(t + 0.3, 1.0, 'bandpass', 1100, 0.04, 500); bell(61, t + 0.2, 0.04); break;
       }
     }
@@ -749,16 +890,30 @@ function buildWorld(L) {
   W.triggers = L.triggers.map(t => ({ ...t, done: false }));
   W.memories = (L.memories || []).map(m => ({ ...m, got: false }));
   W.stains = []; W.watchers = []; W.erasures = [];
+  W.clock = 0; W.steps = 0; W.events = {};
+  W.spikeArts = L.spikeArts || (L.spikeArt ? [L.spikeArt] : []);
+  W.grates = (L.grates || []).map(([x, y, w, h]) => ({ x, y, w, h, grate: true }));
   // elevator (one-way moving platform)
   const E = L.elevator;
-  W.elevator = { ...E, y: E.top, dy: 0, kind: 'elevator', moving: false,
-    surface(b) { return (b.x + b.w > this.x + 2 && b.x < this.x + this.w - 2) ? this.y : null; } };
-  // seesaw
+  W.elevator = E ? { ...E, y: E.top, dy: 0, kind: 'elevator', moving: false,
+    surface(b) { return (b.x + b.w > this.x + 2 && b.x < this.x + this.w - 2) ? this.y : null; } } : null;
+  // seesaw: Trang I = two-state (left loaded / not), Trang II = torque of weights
   const S = L.seesaw;
-  W.seesaw = { ...S, maxA: S.maxDeg * Math.PI / 180, speed: S.speedDeg * Math.PI / 180, angle: S.maxDeg * Math.PI / 180,
-    kind: 'seesaw', loaded: false,
+  W.seesaw = S ? { ...S, maxA: S.maxDeg * Math.PI / 180, speed: S.speedDeg * Math.PI / 180,
+    angle: S.mode === 'weight' ? 0 : S.maxDeg * Math.PI / 180, kind: 'seesaw', loaded: false, torque: 0,
     surfaceAt(x) { const c = Math.cos(this.angle), hx = this.half * c; if (x < this.px - hx || x > this.px + hx) return null; return this.py + (x - this.px) * Math.tan(this.angle); },
-    surface(b) { return this.surfaceAt(b.x + b.w / 2); } };
+    surface(b) {
+      if (this.mode !== 'weight') return this.surfaceAt(b.x + b.w / 2);
+      // weight mode: anything overlapping the board stands on it (no gap to slip through at the tips)
+      const hx = this.half * Math.cos(this.angle);
+      if (b.x + b.w <= this.px - hx + 3 || b.x >= this.px + hx - 3) return null;
+      return this.py + (clamp(b.x + b.w / 2, this.px - hx, this.px + hx) - this.px) * Math.tan(this.angle);
+    } } : null;
+  // pushable stone blocks
+  W.stones = (L.stones || []).map((d, i) => ({ id: i, x: d.x, y: d.y, w: 40, h: 40, vy: 0, dx: 0, dy: 0, home: { x: d.x, y: d.y },
+    bounds: d.bounds, ground: null, corr: 0, alive: true, respawnT: 0, kind: 'stone' }));
+  // corrosive ink falls
+  W.falls = (L.falls || []).map(f => ({ ...f, running: false, head: f.top, tail: f.top, end: f.top, hit: false, warn: false, blocker: null }));
   return W;
 }
 
@@ -776,7 +931,7 @@ function newPlayer(x, y) {
 }
 
 function startLevel(L) {
-  G.level = buildWorld(L); G.player = newPlayer(L.start.x, L.start.y);
+  G.level = buildWorld(L); G.player = newPlayer(L.start.x, L.start.y); G.levelIdx = LEVELS.indexOf(L);
   G.respawn = { x: L.start.x, y: L.start.y };
   G.ghosts = []; G.rec = null; G.particles = []; G.floaters = []; G.dialog = null; G.dialogQ = []; G.memo = null; G.rewindFx = null;
   G.stats = { time: 0, ghosts: 0, deaths: 0, abandoned: 0, memories: 0 }; G.complete = null; G.paused = false; G.stuck = null;
@@ -788,7 +943,7 @@ function startLevel(L) {
  * 8. PHYSICS HELPERS
  * ------------------------------------------------------------------ */
 function solidRects(W) {
-  const out = W.solids.slice();
+  const out = W.solids.concat(W.grates);
   for (const gt of W.gates) { const h = (gt.bottom - gt.top) * (1 - gt.open); if (h > 2) out.push({ x: gt.x, y: gt.top, w: gt.w, h }); }
   return out;
 }
@@ -806,9 +961,138 @@ function pushOut(b, rects) {
   }
 }
 function oneWays(W) {
-  const list = [W.elevator, W.seesaw];
+  const list = [];
+  if (W.elevator) list.push(W.elevator);
+  if (W.seesaw) list.push(W.seesaw);
   for (const gh of G.ghosts) if (gh.active) list.push(gh);
   return list;
+}
+
+/* ------------------------------------------------------------------ *
+ * 8b. TRANG II OBJECTS — stone blocks, ink falls, weight seesaw
+ * ------------------------------------------------------------------ */
+const maxGhosts = () => (G.level && G.level.L.maxGhosts) || MAX_GHOSTS;
+function stoneBlockers(W, s) { return solidRects(W).concat(W.stones.filter(o => o !== s && o.alive)); }
+/* slide a stone horizontally; returns how far it actually went */
+function moveStoneX(s, dx, blockByZero) {
+  const W = G.level, S = W.seesaw, p = G.player; if (!dx || !s.alive) return 0;
+  const x0 = s.x; s.x += dx;
+  if (S && s.ground === S) { const hx = S.half * Math.cos(S.angle); s.x = clamp(s.x, S.px - hx, S.px + hx - s.w); }  // lips at the board ends
+  const blk = stoneBlockers(W, s); if (blockByZero && !p.dead) blk.push(p);
+  for (const r of blk) if (overlap(s, r)) s.x = dx > 0 ? Math.min(s.x, r.x - s.w) : Math.max(s.x, r.x + r.w);
+  const moved = s.x - x0;
+  if (Math.abs(moved) > 0.05) { s.scrape = (s.scrape || 0) - Math.abs(moved);
+    if (s.scrape <= 0) { s.scrape = 26; AudioSys.play('push'); addParticle(s.x + (moved > 0 ? 2 : s.w - 2), s.y + s.h - 2, -Math.sign(moved) * 30, -30, 0.4, 1.8, 'rgba(60,54,48,1)', 400); } }
+  return moved;
+}
+function destroyStone(s, why) {
+  const W = G.level, L = W.L; if (!s.alive) return;
+  s.alive = false; s.respawnT = 1.4; s.ground = null; s.vy = 0;
+  for (let i = 0; i < 22; i++) addParticle(s.x + Math.random() * s.w, s.y + Math.random() * s.h, (Math.random() - .5) * 140, -40 - Math.random() * 120, 0.8, 2 + Math.random() * 3,
+    why === 'corrode' && i % 2 ? 'rgba(200,40,52,1)' : 'rgba(70,64,58,1)', 700);
+  AudioSys.play('crumble');
+  if (why === 'corrode' && L.events && L.events.stoneGone && !W.events.stoneGone) { W.events.stoneGone = true; say(SPEAKER.voice, L.events.stoneGone, 'voice', 3.5); }
+}
+function respawnStone(s) {
+  const p = G.player, box = { x: s.home.x - 4, y: s.home.y - 160, w: s.w + 8, h: 200 };
+  if (!p.dead && overlap(p, box)) { s.respawnT = 0.3; return; }      // don't drop it on Zero's head
+  Object.assign(s, { alive: true, x: s.home.x, y: s.home.y - 120, vy: 0, corr: 0, ground: null });
+  burst(s.x + s.w / 2, s.y + s.h / 2, 12, 'rgba(70,64,58,1)', 90, 0.6);
+}
+function resetStones() { for (const s of G.level.stones) Object.assign(s, { alive: true, x: s.home.x, y: s.home.y, vy: 0, corr: 0, ground: null, dx: 0, dy: 0 }); }
+function snapStones() { return G.level.stones.map(s => ({ x: s.x, y: s.y, vy: s.vy, ground: s.ground, corr: s.corr, alive: s.alive, respawnT: s.respawnT })); }
+function restoreStones(snap) { G.level.stones.forEach((s, i) => Object.assign(s, snap[i], { dx: 0, dy: 0 })); }
+
+function updateStones(dt) {
+  const W = G.level, S = W.seesaw;
+  for (const s of W.stones) {
+    const ox = s.x, oy = s.y;
+    if (!s.alive) { s.respawnT -= dt; if (s.respawnT <= 0) respawnStone(s); s.dx = s.dy = 0; continue; }
+    if (S && s.ground === S) {                       // riding the board
+      const sy = S.surface(s);
+      if (sy == null) s.ground = null;
+      else { const hx = S.half * Math.cos(S.angle); s.x = clamp(s.x, S.px - hx, S.px + hx - s.w); s.y = sy - s.h; s.vy = 0; }
+    }
+    if (!(S && s.ground === S)) {                    // falling / resting on solids
+      s.vy = Math.min(s.vy + PHYS.G * dt, PHYS.MAXFALL);
+      const prevB = s.y + s.h, vyPre = s.vy; s.y += s.vy * dt; s.ground = null;
+      for (const r of stoneBlockers(W, s)) if (overlap(s, r)) {
+        if (s.vy > 0) { s.y = r.y - s.h; s.vy = 0; s.ground = r; } else { s.y = r.y + r.h; s.vy = 0; }
+      }
+      if (S && !s.ground && vyPre >= 0) { const sy = S.surface(s); if (sy != null && prevB <= sy + 8 && s.y + s.h >= sy) { s.y = sy - s.h; s.vy = 0; s.ground = S; } }
+      if (s.ground && vyPre > 380) { AudioSys.play('thud'); splash(s.x + s.w / 2, s.y + s.h, 8, 'rgba(60,54,48,1)'); G.shake = Math.max(G.shake || 0, 0.12); }
+    }
+    const [x0, x1, y0, y1] = s.bounds, cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    if (cx < x0 || cx > x1 || cy < y0 || cy > y1) destroyStone(s, 'lost');
+    s.dx = s.x - ox; s.dy = s.y - oy;
+  }
+}
+/* ghosts replay Zero's pushes: a moving ghost shoves stones out of its way */
+function ghostPushStones() {
+  for (const gh of G.ghosts) {
+    if (gh.phase !== 'play' || !gh.dx) continue;
+    for (const s of G.level.stones) {
+      if (!s.alive || !overlap(gh, s) || gh.y + gh.h <= s.y + 6) continue;
+      const right = gh.x + gh.w / 2 < s.x + s.w / 2;
+      if (gh.dx > 0 && right) moveStoneX(s, gh.x + gh.w - s.x, true);
+      else if (gh.dx < 0 && !right) moveStoneX(s, -(s.x + s.w - gh.x), true);
+    }
+  }
+}
+function updateSeesaw(dt) {
+  const W = G.level, S = W.seesaw, p = G.player; if (!S) return;
+  if (S.mode === 'weight') {           // Trang II: board tips toward the heavier side (torque)
+    const arm = o => o.x + o.w / 2 - S.px;
+    let tq = 0;
+    if (!p.dead && (p.ground === S || (p.standStone && p.standStone.ground === S))) tq += W_ZERO * arm(p);
+    for (const gh of G.ghosts) if (gh.active && gh.tag === 'seesaw') tq += W_GHOST * arm(gh);
+    for (const s of W.stones) if (s.alive && s.ground === S) tq += W_STONE * arm(s);
+    S.torque = tq; S.loaded = tq < 0;
+    S.angle = approach(S.angle, Math.abs(tq) < 6 ? 0 : Math.sign(tq) * S.maxA, S.speed * dt);
+    return;
+  }
+  // Trang I — left end goes down when someone stands on the left half
+  const pLeft = !p.dead && p.ground === S && p.x + p.w / 2 < S.px;
+  const gLeft = G.ghosts.some(gh => gh.active && gh.tag === 'seesaw' && gh.x + gh.w / 2 < S.px);
+  S.loaded = pLeft || gLeft;
+  S.angle = approach(S.angle, S.loaded ? -S.maxA : S.maxA, S.speed * dt);
+}
+/* corrosive ink falls: run `on` seconds of every `period`, stop at the first blocker */
+function updateFalls(dt) {
+  const W = G.level, p = G.player;
+  for (const f of W.falls) {
+    const ph = ((W.clock + f.offset) % f.period + f.period) % f.period, on = ph < f.on;
+    f.warn = !on && ph > f.period - 0.8;
+    if (on && !f.running) { f.head = f.top; f.tail = f.top; AudioSys.play('gush'); }
+    f.running = on;
+    const x0 = f.x - f.w / 2, x1 = f.x + f.w / 2;
+    let end = W.L.H + 60, blk = null;
+    for (const r of W.solids) if (r.x < x1 && r.x + r.w > x0 && r.y >= f.top - 1 && r.y < end) { end = r.y; blk = null; }
+    for (const s of W.stones) if (s.alive && s.x < x1 - 3 && s.x + s.w > x0 + 3 && s.y + s.h > f.top && s.y < end) { end = Math.max(f.top, s.y); blk = s; }
+    for (const gh of G.ghosts) if (gh.active && gh.x < x1 - 5 && gh.x + gh.w > x0 + 5 && gh.y + gh.h > f.top && gh.y + 6 < end) { end = Math.max(f.top, gh.y + 6); blk = gh; }
+    f.end = end; f.blocker = blk;
+    if (on) f.tail = f.top; else f.tail = Math.min(f.tail + INK_SPEED * dt, end);
+    f.head = Math.min(f.head + INK_SPEED * dt, end);
+    if (f.tail > f.head) f.tail = f.head;
+    f.hit = f.head >= end - 0.5 && f.head - f.tail > 2;
+    if (f.hit) {
+      if (Math.random() < dt * 45) addParticle(f.x + (Math.random() - .5) * f.w, end - 2, (Math.random() - .5) * 220, -80 - Math.random() * 160, 0.5, 1.5 + Math.random() * 2.5, Math.random() < 0.7 ? COL.red : '#8c1b26', 900);
+      if (blk && blk.kind === 'stone') { blk.corr += dt; if (Math.random() < dt * 14) addParticle(blk.x + Math.random() * blk.w, blk.y, 0, -40, 0.7, 3, 'rgba(230,200,190,.5)', -60); if (blk.corr >= STONE_CORRODE) destroyStone(blk, 'corrode'); }
+      else if (blk && blk.kind === 'ghost') { blk.burn = (blk.burn || 0) + dt; if (blk.burn >= GHOST_CORRODE) burnGhost(blk); }
+    }
+    if (f.warn && Math.random() < dt * 6) addParticle(f.x + (Math.random() - .5) * 10, f.top + 2, 0, 40, 0.9, 1.8, COL.red, 900);   // drips: about to gush
+    if (!p.dead && f.head - f.tail > 1) {
+      const hb = { x: p.x + 5, y: p.y + 6, w: p.w - 10, h: p.h - 8 };
+      if (overlap(hb, { x: x0 + 4, y: f.tail, w: f.w - 8, h: f.head - f.tail })) killPlayer(false, 'ink');
+    }
+  }
+}
+function burnGhost(gh) {
+  const L = G.level.L;
+  gh.phase = 'fade'; gh.active = false; gh.tag = null; gh.fade = 0.45;
+  for (let i = 0; i < 16; i++) addParticle(gh.x + Math.random() * gh.w, gh.y + Math.random() * gh.h, (Math.random() - .5) * 90, -60 - Math.random() * 80, 0.7, 2 + Math.random() * 2, i % 2 ? COL.red : 'rgba(108,117,125,1)', 500);
+  if (L.burnWhisper) floater(gh.x + gh.w / 2, gh.y - 26, L.burnWhisper, 'rgba(230,160,160,1)', 'whisper');
+  abandonGhost(gh);
 }
 
 /* ------------------------------------------------------------------ *
@@ -818,7 +1102,7 @@ const ANIM_CODE = { idle: 0, run: 1, jump: 2, fall: 3 };
 const ANIM_NAME = ['idle', 'run', 'jump', 'fall'];
 function startRecording() {
   const p = G.player;
-  G.rec = { t: 0, frames: [], start: { x: p.x, y: p.y, facing: p.facing } }; AudioSys.play('recStart');
+  G.rec = { t: 0, frames: [], start: { x: p.x, y: p.y, facing: p.facing }, stones: snapStones() }; AudioSys.play('recStart');
   burst(p.x + p.w / 2, p.y + p.h / 2, 14, COL.teal, 140, 0.5);
 }
 function finishRecording() {
@@ -830,15 +1114,17 @@ function finishRecording() {
     active: true, phase: 'play', lingerT: 0, fade: 0.45, facing: R.start.facing, anim: 'idle', frame: 0, kind: 'ghost', tag: null,
     surface(b) { return (b.x + b.w > this.x + 4 && b.x < this.x + this.w - 4) ? this.y : null; } };
   G.ghosts.push(gh); G.stats.ghosts++;
-  while (G.ghosts.filter(q => q.active).length > MAX_GHOSTS) { const o = G.ghosts.find(q => q.active); abandonGhost(o); G.ghosts.splice(G.ghosts.indexOf(o), 1); }
+  while (G.ghosts.filter(q => q.active).length > maxGhosts()) { const o = G.ghosts.find(q => q.active); abandonGhost(o); G.ghosts.splice(G.ghosts.indexOf(o), 1); }
   // rewind effect: ink trail retracting from the end of the path to the start
   const pts = []; for (let i = 0; i < R.frames.length; i += 3) { const f = R.frames[i]; pts.push([f[0] + BODY_W / 2, f[1] + BODY_H / 2]); }
   pts.push([p.x + p.w / 2, p.y + p.h / 2]);
   G.rewindFx = { pts, t: 0, dur: 0.38 };
   G.level.erasures.push(pts.slice()); if (G.level.erasures.length > 30) G.level.erasures.shift();   // eraser streak stays on the page
   burst(p.x + p.w / 2, p.y + p.h / 2, 18, COL.ink, 160, 0.6);
+  // rewinding time also puts the stone blocks back where they were
+  if (R.stones) restoreStones(R.stones);
   // rewind Zero
-  p.x = R.start.x; p.y = R.start.y; p.facing = R.start.facing; p.vx = 0; p.vy = 0; p.ground = null; p.grounded = false;
+  p.x = R.start.x; p.y = R.start.y; p.facing = R.start.facing; p.vx = 0; p.vy = 0; p.ground = null; p.grounded = false; p.standStone = null;
   pushOut(p, solidRects(G.level));
   p.smearT = 0.22; G.flash = 0.25;
   burst(p.x + p.w / 2, p.y + p.h / 2, 16, COL.teal, 120, 0.5);
@@ -857,12 +1143,18 @@ function abandonGhost(gh) {
   if (n === 1 && L.firstAbandon) say(SPEAKER.voice, L.firstAbandon, 'voice');
 }
 function updateGhosts(dt) {
-  const p = G.player;
+  const p = G.player, W = G.level, L = W.L;
   for (const gh of G.ghosts) {
     const px = gh.x, py = gh.y;
     if (gh.phase === 'play') {
       gh.i++;
-      if (gh.i >= gh.frames.length) { gh.phase = 'linger'; gh.active = false; gh.tag = null; gh.lingerT = 0; }
+      if (gh.i >= gh.frames.length) {
+        if (L.freeze) {           // Trang II: it petrifies where it is and becomes a step
+          gh.phase = 'stone'; gh.stoneT = 0; AudioSys.play('petrify');
+          burst(gh.x + gh.w / 2, gh.y + gh.h / 2, 12, 'rgba(90,92,96,1)', 70, 0.5);
+          if (L.events && L.events.firstFreeze && !W.events.firstFreeze) { W.events.firstFreeze = true; say(SPEAKER.voice, L.events.firstFreeze, 'voice', 9); }
+        } else { gh.phase = 'linger'; gh.active = false; gh.tag = null; gh.lingerT = 0; }
+      }
       else {
         const f = gh.frames[gh.i];
         gh.x = f[0]; gh.y = f[1]; gh.facing = f[2]; gh.anim = ANIM_NAME[f[3]]; gh.frame = f[4]; gh.tag = f[5];
@@ -871,6 +1163,13 @@ function updateGhosts(dt) {
       gh.lingerT += dt; gh.facing = p.x + p.w / 2 >= gh.x + gh.w / 2 ? 1 : -1;
       gh.anim = gh.lingerT > 0.4 ? 'jump' : 'idle'; gh.frame = 0;
       if (gh.lingerT > 1.15) { gh.phase = 'fade'; abandonGhost(gh); }
+    } else if (gh.phase === 'stone') {
+      gh.stoneT += dt;
+      if (gh.stoneT >= L.freeze) {    // crumbles back into loose ink
+        gh.phase = 'fade'; gh.active = false; gh.tag = null; AudioSys.play('crumble');
+        for (let i = 0; i < 18; i++) addParticle(gh.x + Math.random() * gh.w, gh.y + Math.random() * gh.h, (Math.random() - .5) * 80, -20 - Math.random() * 60, 0.9, 2 + Math.random() * 2.5, 'rgba(84,86,90,1)', 800);
+        abandonGhost(gh);
+      }
     } else gh.fade -= dt;
     gh.dx = gh.x - px; gh.dy = gh.y - py;
   }
@@ -881,7 +1180,7 @@ function snapGhostsToPlatforms() {
   const W = G.level;
   for (const gh of G.ghosts) {
     if (!gh.active || !gh.tag) continue;
-    const plat = gh.tag === 'seesaw' ? W.seesaw : gh.tag === 'elevator' ? W.elevator : null;
+    const plat = gh.tag === 'seesaw' ? W.seesaw : gh.tag === 'elevator' ? W.elevator : null;   // either may be absent
     if (!plat) continue; const py = gh.y; const s = plat.surface(gh);
     if (s != null) { gh.y = s - gh.h; gh.dy += gh.y - py; }
   }
@@ -910,17 +1209,18 @@ function say(speaker, text, style = 'voice', hold = 4.5) {
 /* ------------------------------------------------------------------ *
  * 11. PLAY UPDATE
  * ------------------------------------------------------------------ */
-function killPlayer(manual) {
+function killPlayer(manual, cause) {
   const p = G.player; if (p.dead) return;
   if (G.rec) G.rec = null;
-  p.dead = true; p.deadT = 0; p.vx = 0; p.vy = 0;
-  if (!manual) { AudioSys.play('death'); G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, 10, COL.red); }
+  p.dead = true; p.deadT = 0; p.vx = 0; p.vy = 0; p.cause = cause || null;
+  if (!manual) { AudioSys.play('death'); G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, cause === 'ink' ? 30 : 10, COL.red); }
   else p.deadT = 0.5;
 }
 function respawnPlayer() {
   const p = G.player, r = G.respawn;
   for (const gh of G.ghosts) if (gh.phase !== 'fade') abandonGhost(gh);
   G.ghosts = []; G.rec = null;
+  resetStones();
   Object.assign(p, newPlayer(r.x, r.y)); p.smearT = 0.2; AudioSys.play('respawn');
   burst(r.x, r.y - 20, 18, COL.teal, 120, 0.6);
 }
@@ -932,7 +1232,7 @@ function updatePlay(dt) {
   if (G.complete) { G.complete.t += dt; updateParticles(dt);
     if (G.complete.t > 0.6 && (Input.pressed('confirm') || mouse.click)) startInterlude();
     return; }
-  G.t += dt; G.stats.time += dt;
+  G.t += dt; G.stats.time += dt; W.clock += dt;
 
   if (Input.pressed('confirm') && (G.memo || G.dialog)) { const d = G.memo || G.dialog; if (d.chars < d.text.length) d.chars = d.text.length; else if (d === G.memo) G.memo = null; else G.dialog = G.dialogQ.shift() || null; }
   if (Input.pressed('respawn') && !p.dead) killPlayer(true);
@@ -941,8 +1241,9 @@ function updatePlay(dt) {
   // --- recording toggle ---
   if (Input.pressed('rec') && !p.dead) { if (G.rec) finishRecording(); else startRecording(); }
 
-  // --- ghosts advance ---
+  // --- ghosts advance (and shove the stones they once pushed) ---
   updateGhosts(dt);
+  ghostPushStones();
 
   // --- bodies that can press things ---
   const bodies = [];
@@ -977,29 +1278,35 @@ function updatePlay(dt) {
   W.door.glow = approach(W.door.glow, W.door.open ? 1 : 0, dt * 2);
 
   // elevator
-  const E = W.elevator, eBtn = W.buttons.find(b => b.id === E.button);
-  const target = eBtn.pressed ? E.bottom : E.top, ey = E.y;
-  E.y = approach(E.y, target, E.speed * dt); E.dy = E.y - ey; E.moving = E.dy !== 0;
-
-  // seesaw — left end goes down when someone stands on the left half
+  const E = W.elevator;
+  if (E) {
+    const eBtn = W.buttons.find(b => b.id === E.button);
+    const target = eBtn.pressed ? E.bottom : E.top, ey = E.y;
+    E.y = approach(E.y, target, E.speed * dt); E.dy = E.y - ey; E.moving = E.dy !== 0;
+  }
+  // seesaw
   const S = W.seesaw;
-  const pLeft = !p.dead && p.ground === S && p.x + p.w / 2 < S.px;
-  const gLeft = G.ghosts.some(gh => gh.active && gh.tag === 'seesaw' && gh.x + gh.w / 2 < S.px);
-  S.loaded = pLeft || gLeft;
-  S.angle = approach(S.angle, S.loaded ? -S.maxA : S.maxA, S.speed * dt);
-
+  updateSeesaw(dt);
   snapGhostsToPlatforms();
+  updateStones(dt);
 
   // --- player ---
   if (p.dead) {
     p.deadT += dt; if (p.deadT > 0.9) respawnPlayer();
   } else updatePlayer(p, dt);
+  updateFalls(dt);
+
+  // standing on a petrified ghost: it speaks
+  if (!p.dead && p.grounded && p.ground && p.ground.kind === 'ghost' && p.ground.phase === 'stone' && !p.ground.stepped) {
+    const gh = p.ground; gh.stepped = true; const n = W.steps++, wl = W.L.stepWhispers;
+    if (wl && wl[n]) { floater(gh.x + gh.w / 2, gh.y + gh.h + 26, wl[n], 'rgba(200,206,212,1)', 'whisper'); AudioSys.play('whisper'); }
+  }
 
   // --- recording capture ---
   if (G.rec && !p.dead) {
     G.rec.t += dt;
     G.rec.frames.push([p.x, p.y, p.facing, ANIM_CODE[p.anim] || 0, p.frame,
-      p.ground === S ? 'seesaw' : p.ground === E ? 'elevator' : null]);
+      S && (p.ground === S || (p.standStone && p.standStone.ground === S)) ? 'seesaw' : E && p.ground === E ? 'elevator' : null]);
     if (G.rec.t >= REC_MAX) finishRecording();
   }
 
@@ -1041,21 +1348,25 @@ function updatePlay(dt) {
   updateParticles(dt);
   updateCamera(dt);
   if (G.rewindFx) { G.rewindFx.t += dt; if (G.rewindFx.t > G.rewindFx.dur + 0.25) G.rewindFx = null; }
-  G.flash = Math.max(0, G.flash - dt);
+  G.flash = Math.max(0, G.flash - dt); G.shake = Math.max(0, (G.shake || 0) - dt);
 }
 
 function updatePlayer(p, dt) {
   const W = G.level, solids = solidRects(W), plats = oneWays(W);
   // carried by platform
   let carryDx = 0;
+  if (p.standStone) { const st = p.standStone; if (st.alive) { p.x += st.dx; p.y += st.dy; } }
   if (p.ground) {
     const s = p.ground.surface(p);
     if (s == null) p.ground = null;
+    // never let a platform drag Zero into solid rock (e.g. a tipping board beside a ledge)
+    else if (solids.some(r => overlap({ x: p.x, y: s - p.h, w: p.w, h: p.h }, r))) p.ground = null;
     else { carryDx = p.ground.kind === 'ghost' ? p.ground.dx : 0; p.y = s - p.h; }
   }
   // horizontal input
   const dir = (Input.held('right') ? 1 : 0) - (Input.held('left') ? 1 : 0);
   p.vx = approach(p.vx, dir * PHYS.RUN, (p.grounded ? PHYS.ACC_G : PHYS.ACC_A) * dt);
+  if (p.pushT > 0) { p.pushT -= dt; p.vx = clamp(p.vx, -PUSH_SPEED, PUSH_SPEED); }   // stone blocks are heavy
   if (dir) p.facing = dir;
   // jump (buffer + coyote time + variable height)
   if (Input.pressed('jump')) p.buf = PHYS.BUFFER; else p.buf -= dt;
@@ -1069,6 +1380,13 @@ function updatePlayer(p, dt) {
 
   // move X
   const mx = p.vx * dt + carryDx; p.x += mx;
+  for (const st of W.stones) {           // push stone blocks (only with feet on the ground)
+    if (!st.alive || !overlap(p, st) || p.y + p.h <= st.y + 2) continue;
+    const right = p.x + p.w / 2 < st.x + st.w / 2;
+    if (p.grounded && mx > 0 && right) { moveStoneX(st, p.x + p.w - st.x); p.pushT = 0.12; }
+    else if (p.grounded && mx < 0 && !right) { moveStoneX(st, -(st.x + st.w - p.x)); p.pushT = 0.12; }
+    if (overlap(p, st)) { if (right) p.x = st.x - p.w; else p.x = st.x + st.w; p.vx = clamp(p.vx, -PUSH_SPEED, PUSH_SPEED); }
+  }
   for (const r of solids) if (overlap(p, r)) {
     if (mx > 0) p.x = r.x - p.w; else if (mx < 0) p.x = r.x + r.w; else pushOut(p, [r]);
     p.vx = 0;
@@ -1076,9 +1394,10 @@ function updatePlayer(p, dt) {
   p.x = clamp(p.x, 0, W.L.W - p.w);
   // move Y
   const prevBottom = p.y + p.h, vyPre = p.vy; p.y += p.vy * dt;
-  const wasGrounded = p.grounded; p.grounded = false; p.ground = null;
-  for (const r of solids) if (overlap(p, r)) {
-    if (p.vy > 0) { p.y = r.y - p.h; p.vy = 0; p.grounded = true; }
+  const wasGrounded = p.grounded; p.grounded = false; p.ground = null; p.standStone = null;
+  const ySolids = W.stones.length ? solids.concat(W.stones.filter(st => st.alive)) : solids;
+  for (const r of ySolids) if (overlap(p, r)) {
+    if (p.vy > 0) { p.y = r.y - p.h; p.vy = 0; p.grounded = true; if (r.kind === 'stone') p.standStone = r; }
     else if (p.vy < 0) { p.y = r.y + r.h; p.vy = 0; }
   }
   if (vyPre >= 0) {      // one-way platforms: elevator, seesaw, ghost heads
@@ -1087,7 +1406,7 @@ function updatePlayer(p, dt) {
       const s = pl.surface(p); if (s == null) continue;
       if (prevBottom <= s + 5 && p.y + p.h >= s - 0.01 && s < bestS) { best = pl; bestS = s; }
     }
-    if (best) { p.y = bestS - p.h; p.vy = 0; p.grounded = true; p.ground = best; }
+    if (best && !(p.standStone && p.standStone.y < bestS - 1) && !(p.grounded && best.mode === 'weight')) { p.y = bestS - p.h; p.vy = 0; p.grounded = true; p.ground = best; p.standStone = null; }
   }
   if (p.grounded && !wasGrounded && vyPre > 300) { splash(p.x + p.w / 2, p.y + p.h, 6); AudioSys.play('land'); }
 
@@ -1123,7 +1442,8 @@ function updateCamera(dt) {
  * ------------------------------------------------------------------ */
 function renderPlay(g) {
   const W = G.level, L = W.L, p = G.player;
-  const camX = Math.round(G.cam.x * viewScale) / viewScale, camY = Math.round(G.cam.y * viewScale) / viewScale;
+  const sh = (G.shake || 0) * 10, shx = sh ? (Math.random() - .5) * sh : 0, shy = sh ? (Math.random() - .5) * sh : 0;
+  const camX = Math.round((G.cam.x + shx) * viewScale) / viewScale, camY = Math.round((G.cam.y + shy) * viewScale) / viewScale;
   drawPaper(g, camX * 0.6, camY * 0.6);
   drawBackdrop(g, camX, camY);
   drawFog(g, camX, camY, G.t);
@@ -1132,9 +1452,11 @@ function renderPlay(g) {
   drawPageScars(g, W);
   // pit pillar & elevator gantry (behind terrain)
   const S = W.seesaw;
-  g.fillStyle = '#3a3633'; g.fillRect(S.px - 14, S.py + 8, 28, 880 - S.py - 8);
-  g.strokeStyle = COL.ink; g.lineWidth = 2.5; g.strokeRect(S.px - 14, S.py + 8, 28, 880 - S.py - 8);
-  drawElevatorRig(g, W.elevator);
+  if (S) { const post = S.post || 880;
+    g.fillStyle = '#3a3633'; g.fillRect(S.px - 14, S.py + 8, 28, post - S.py - 8);
+    g.strokeStyle = COL.ink; g.lineWidth = 2.5; g.strokeRect(S.px - 14, S.py + 8, 28, post - S.py - 8); }
+  if (W.elevator) drawElevatorRig(g, W.elevator);
+  for (const f of W.falls) drawFallBack(g, f);
 
   // wires (behind props)
   for (const wv of L.wires) {
@@ -1151,8 +1473,9 @@ function renderPlay(g) {
   drawTerrain(g, camX, camY);
 
   // spikes
-  const [sx, sy, sw] = L.spikeArt;
-  for (let x = sx; x < sx + sw; x += 80) drawProp(g, ART.props.spikes, x + 40, sy + 4);
+  for (const [sx, sy, sw] of W.spikeArts) { const n = Math.max(1, Math.round(sw / 80)), step = sw / n;
+    for (let i = 0; i < n; i++) drawProp(g, ART.props.spikes, sx + step * (i + 0.5), sy + 4); }
+  for (const gr of W.grates) drawGrate(g, gr);
 
   // ink stains where ghosts were left behind
   for (const st of W.stains) {
@@ -1185,9 +1508,10 @@ function renderPlay(g) {
     const f = p.x + p.w / 2 >= w.x ? 1 : -1;
     drawCharacter(g, 'ghost', w.x, w.y, 'idle', Math.floor(G.t * 3 + w.ph) % 4, f, 0.12 + Math.sin(G.t * 1.3 + w.ph) * 0.04, 1, G.t + w.ph);
   }
-  // moving platforms
-  drawElevator(g, W.elevator);
-  drawSeesaw(g, S);
+  // moving platforms & stone blocks
+  if (W.elevator) drawElevator(g, W.elevator);
+  if (S) drawSeesaw(g, S);
+  for (const st of W.stones) if (st.alive) drawStone(g, st, S);
 
   // recording path preview
   if (G.rec && G.rec.frames.length > 2) {
@@ -1201,6 +1525,7 @@ function renderPlay(g) {
 
   // ghosts
   for (const gh of G.ghosts) {
+    if (gh.phase === 'stone') { drawPetrified(g, gh); continue; }
     const a = gh.phase === 'play' ? 0.78 : gh.phase === 'linger' ? 0.78 - gh.lingerT * 0.15 : 0.6 * Math.max(0, gh.fade / 0.45);
     const shiver = gh.phase === 'linger' ? Math.sin(G.t * 40) * 0.8 : 0;
     drawCharacter(g, 'ghost', gh.x + gh.w / 2 + shiver, gh.y + gh.h, gh.anim, gh.frame, gh.facing, a, 1, G.t + gh.i * 0.01);
@@ -1222,6 +1547,9 @@ function renderPlay(g) {
     }
     g.restore();
   }
+
+  // ink falls in front of everything they pour over
+  for (const f of W.falls) drawFall(g, f);
 
   // player
   if (!p.dead) {
@@ -1265,8 +1593,9 @@ function renderPlay(g) {
   lights.push([W.door.x, W.door.y - 40, W.door.open ? 320 : 120, W.door.open ? 0.95 : 0.4]);
   for (const b of W.buttons) lights.push([b.x, b.y - 6, b.pressed ? 150 : 80, b.pressed ? 0.8 : 0.45]);
   for (const l of W.levers) lights.push([l.x, l.y - 20, l.on ? 160 : 80, l.on ? 0.8 : 0.4]);
-  for (let x = L.spikeArt[0] + 40; x < L.spikeArt[0] + L.spikeArt[2]; x += 80) lights.push([x, L.spikeArt[1] - 20, 110, 0.5]);
-  if (W.elevator.moving) lights.push([W.elevator.x + W.elevator.w / 2, W.elevator.y, 120, 0.5]);
+  for (const [sx, sy, sw] of W.spikeArts) for (let x = sx + 40; x < sx + sw; x += 80) lights.push([x, sy - 20, 110, 0.5]);
+  if (W.elevator && W.elevator.moving) lights.push([W.elevator.x + W.elevator.w / 2, W.elevator.y, 120, 0.5]);
+  for (const f of W.falls) { lights.push([f.x, f.top + 10, 90, 0.45]); if (f.head - f.tail > 4) for (let y = f.tail; y < f.head; y += 120) lights.push([f.x, Math.min(y + 60, f.head), 150, 0.55]); if (f.hit) lights.push([f.x, f.end, 130, 0.6]); }
   if (G.rec) lights.push([G.rec.start.x + BODY_W / 2, G.rec.start.y + 20, 120, 0.5]);
   for (const m of W.memories) if (!m.got) lights.push([m.x, m.y, 150, 0.75]);
   for (const gh of G.ghosts) if (gh.phase === 'linger') lights.push([gh.x + gh.w / 2, gh.y + 10, 110, 0.5]);
@@ -1276,9 +1605,14 @@ function renderPlay(g) {
   if (W.door.open) tealGlow(g, W.door.x - camX, W.door.y - 45 - camY, 140, 0.18 + Math.sin(G.t * 3) * 0.04);
   for (const m of W.memories) if (!m.got) { const gr = g.createRadialGradient(m.x - camX, m.y - camY, 0, m.x - camX, m.y - camY, 50);
     gr.addColorStop(0, 'rgba(255,210,150,.16)'); gr.addColorStop(1, 'rgba(255,210,150,0)'); g.fillStyle = gr; g.fillRect(m.x - camX - 50, m.y - camY - 50, 100, 100); }
-  for (let x = L.spikeArt[0] + 40; x < L.spikeArt[0] + L.spikeArt[2]; x += 80) {
-    const gr = g.createRadialGradient(x - camX, L.spikeArt[1] - 15 - camY, 0, x - camX, L.spikeArt[1] - 15 - camY, 60);
-    gr.addColorStop(0, 'rgba(230,57,70,.12)'); gr.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = gr; g.fillRect(x - camX - 60, L.spikeArt[1] - 75 - camY, 120, 120); }
+  for (const [sx, sy, sw] of W.spikeArts) for (let x = sx + 40; x < sx + sw; x += 80) {
+    const gr = g.createRadialGradient(x - camX, sy - 15 - camY, 0, x - camX, sy - 15 - camY, 60);
+    gr.addColorStop(0, 'rgba(230,57,70,.12)'); gr.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = gr; g.fillRect(x - camX - 60, sy - 75 - camY, 120, 120); }
+  for (const f of W.falls) if (f.head - f.tail > 4) {
+    const y0 = f.tail - camY, y1 = f.head - camY, gr = g.createLinearGradient(f.x - camX - 50, 0, f.x - camX + 50, 0);
+    gr.addColorStop(0, 'rgba(230,57,70,0)'); gr.addColorStop(0.5, 'rgba(230,57,70,.13)'); gr.addColorStop(1, 'rgba(230,57,70,0)');
+    g.fillStyle = gr; g.fillRect(f.x - camX - 50, y0, 100, y1 - y0);
+  }
   g.restore();
   drawMotes(g, camX, camY, G.t);
 
@@ -1383,11 +1717,93 @@ function drawSeesaw(g, S) {
   g.fillRect(-L, 0, L * 2, 14); g.strokeRect(-L, 0, L * 2, 14);
   g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 1;
   for (let x = -L + 40; x < L; x += 40) { g.beginPath(); g.moveTo(x, 1); g.lineTo(x, 13); g.stroke(); }
-  g.fillStyle = S.loaded ? COL.teal : 'rgba(28,28,28,.5)'; g.fillRect(-L + 4, 3, 30, 4);   // left pad indicator
+  if (S.mode === 'weight') {           // stopper lips & a weight gauge
+    g.fillStyle = '#3d3128'; g.strokeStyle = COL.ink; g.lineWidth = 2;
+    for (const sx of [-L, L - 8]) { g.fillRect(sx, -10, 8, 12); g.strokeRect(sx, -10, 8, 12); }
+    const k = clamp(S.torque / 400, -1, 1); g.fillStyle = 'rgba(28,28,28,.45)'; g.fillRect(-30, 4, 60, 4);
+    g.fillStyle = COL.teal; g.fillRect(Math.min(0, k * 30), 4, Math.abs(k * 30), 4);
+  } else { g.fillStyle = S.loaded ? COL.teal : 'rgba(28,28,28,.5)'; g.fillRect(-L + 4, 3, 30, 4); }   // left pad indicator
   g.restore();
   g.save(); g.fillStyle = '#d9d2c3'; g.strokeStyle = COL.ink; g.lineWidth = 2.5;
   g.beginPath(); g.moveTo(S.px, S.py + 6); g.lineTo(S.px - 16, S.py + 30); g.lineTo(S.px + 16, S.py + 30); g.closePath(); g.fill(); g.stroke();
   g.fillStyle = COL.ink; g.beginPath(); g.arc(S.px, S.py + 7, 4, 0, 7); g.fill(); g.restore();
+}
+/* ---------- Trang II drawables ---------- */
+function drawGrate(g, r) {
+  g.save(); g.fillStyle = 'rgba(20,18,16,.55)'; g.fillRect(r.x, r.y, r.w, r.h);
+  g.strokeStyle = '#2a2622'; g.lineWidth = 3;
+  for (let x = r.x + 5; x < r.x + r.w; x += 8) { g.beginPath(); g.moveTo(x, r.y); g.lineTo(x, r.y + r.h); g.stroke(); }
+  g.lineWidth = 4; g.strokeStyle = '#4a433b'; g.strokeRect(r.x + 1, r.y + 1, r.w - 2, 6);
+  g.strokeStyle = COL.ink; g.lineWidth = 2; g.strokeRect(r.x, r.y, r.w, r.h); g.restore();
+}
+function drawStone(g, st, S) {
+  const onBoard = S && st.ground === S, k = clamp(st.corr / STONE_CORRODE, 0, 1);
+  g.save(); g.translate(st.x + st.w / 2, st.y + st.h / 2);
+  if (onBoard) g.rotate(S.angle);
+  if (k > 0.75) g.translate(Math.sin(G.t * 60) * 1.2, 0);           // about to crumble
+  g.fillStyle = 'rgba(8,6,5,.35)'; g.fillRect(-st.w / 2 + 3, st.h / 2 - 2, st.w - 2, 4);
+  g.drawImage(ART.stoneBlock, -st.w / 2 - 2, -st.h / 2 - 2, st.w + 4, st.h + 4);
+  if (k > 0) {                                                       // ink eats it from the top down
+    g.fillStyle = `rgba(150,20,30,${0.18 + k * 0.32})`; g.fillRect(-st.w / 2, -st.h / 2, st.w, st.h * (0.12 + k * 0.5));
+    g.strokeStyle = `rgba(20,8,8,${0.4 + k * 0.5})`; g.lineWidth = 1.4; g.beginPath();
+    for (let i = 0; i < 2 + Math.floor(k * 5); i++) { const x = (hash2(st.id, i) - .5) * 30; g.moveTo(x, -st.h / 2); g.lineTo(x + (hash2(i, 5) - .5) * 12, -st.h / 2 + 8 + k * 24); }
+    g.stroke();
+  }
+  g.restore();
+}
+function drawPetrified(g, gh) {
+  const L = G.level.L, left = 1 - gh.stoneT / L.freeze, crumble = gh.stoneT > L.freeze - 1.6;
+  const jx = crumble ? Math.sin(G.t * 50) * 1.2 : 0, cx = gh.x + gh.w / 2 + jx, by = gh.y + gh.h;
+  g.save();
+  g.filter = 'grayscale(1) sepia(0.25) brightness(0.85) contrast(1.25)';
+  drawCharacter(g, 'ghost', cx, by, gh.anim, gh.frame, gh.facing, 0.97, 1, 0);
+  g.filter = 'none';
+  g.strokeStyle = 'rgba(15,13,12,.8)'; g.lineWidth = 1.2; g.beginPath();       // cracks spreading over time
+  const n = 2 + Math.floor((1 - left) * 6);
+  for (let i = 0; i < n; i++) { const x = gh.x + 6 + hash2(i, gh.frames.length) * (gh.w - 12), y = gh.y + 8 + hash2(i + 3, gh.frames.length) * (gh.h - 16);
+    g.moveTo(x, y); g.lineTo(x + (hash2(i, 7) - .5) * 12, y + 7); g.lineTo(x + (hash2(i, 8) - .5) * 10, y + 13); }
+  g.stroke();
+  if (gh.burn) { g.fillStyle = `rgba(200,30,40,${Math.min(0.6, gh.burn / GHOST_CORRODE * 0.6)})`; g.fillRect(gh.x + 2, gh.y, gh.w - 4, gh.h * 0.5); }
+  g.fillStyle = 'rgba(40,38,36,.45)'; g.fillRect(gh.x - 2, gh.y - 18, gh.w + 4, 3);      // time left as a step
+  g.fillStyle = crumble ? 'rgba(160,60,60,.95)' : 'rgba(150,152,156,.95)'; g.fillRect(gh.x - 2, gh.y - 18, (gh.w + 4) * left, 3);
+  g.restore();
+}
+function drawFallBack(g, f) {            // the pipe mouth, behind terrain
+  const P = ART.traps && ART.traps.pipe;
+  if (P) g.drawImage(P.c, f.x - P.w / 2, f.top - P.h + 8, P.w, P.h);
+  else { g.save(); g.fillStyle = '#4a4440'; g.strokeStyle = COL.ink; g.lineWidth = 2.5;
+    g.fillRect(f.x - 20, f.top - 34, 40, 30); g.strokeRect(f.x - 20, f.top - 34, 40, 30);
+    g.fillRect(f.x - 24, f.top - 8, 48, 10); g.strokeRect(f.x - 24, f.top - 8, 48, 10);
+    g.fillStyle = '#1a0d0e'; g.fillRect(f.x - 14, f.top - 2, 28, 4); g.restore(); }
+}
+function drawFall(g, f) {
+  const len = f.head - f.tail;
+  if (len > 1) {
+    const x0 = f.x - f.w / 2;
+    g.save();
+    const gr = g.createLinearGradient(x0, 0, x0 + f.w, 0);
+    gr.addColorStop(0, '#7d1520'); gr.addColorStop(0.3, '#d3313f'); gr.addColorStop(0.55, '#e64a56'); gr.addColorStop(1, '#6e121b');
+    g.fillStyle = gr; g.beginPath();
+    const wob = y => Math.sin(y * 0.05 + G.t * 9) * 1.6;
+    g.moveTo(x0 + wob(f.tail), f.tail);
+    for (let y = f.tail; y <= f.head; y += 12) g.lineTo(x0 + wob(y), y);
+    g.lineTo(x0 + f.w + wob(f.head + 7), f.head);
+    for (let y = f.head; y >= f.tail; y -= 12) g.lineTo(x0 + f.w + wob(y + 7), y);
+    g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(40,6,10,.7)'; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.rect(x0, f.tail, f.w, len); g.clip();              // streaks rushing down
+    g.strokeStyle = 'rgba(255,190,190,.45)'; g.lineWidth = 2;
+    for (let i = 0; i < 5; i++) { const yy = f.tail + ((G.t * 700 + i * 97) % Math.max(60, len + 60)) - 60, xx = x0 + 5 + (i * 7) % (f.w - 8);
+      g.beginPath(); g.moveTo(xx, yy); g.lineTo(xx, yy + 34); g.stroke(); }
+    g.restore();
+  }
+  if (f.hit) {                                                       // splash where the ink lands
+    const Sp = ART.traps && ART.traps.splash, s = 0.92 + Math.sin(G.t * 21) * 0.06;
+    const k = f.blocker ? 0.55 : 1;   // smaller splash when it lands on a stone / ghost, so the blocker stays readable
+    if (Sp) { const w = Sp.w * s * k, h = Sp.h * s * k; g.drawImage(Sp.c, f.x - w / 2, f.end - h * (f.blocker ? 0.95 : 0.78), w, h); }
+    else { g.save(); g.fillStyle = 'rgba(200,40,52,.8)'; g.beginPath(); g.ellipse(f.x, f.end - 2, 34 * s, 7, 0, 0, 7); g.fill();
+      for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(f.x + (i - 2) * 12, f.end - 8 - Math.abs(Math.sin(G.t * 9 + i)) * 12, 3, 0, 7); g.fill(); } g.restore(); }
+  }
 }
 function drawLantern(g, c) {
   const P = ART.props;
@@ -1451,7 +1867,7 @@ function drawHUD(g) {
   inkBox(g, 12, 12, tw + 28, 34);
   g.fillStyle = COL.ink; g.fillText(`${L.page} — ${L.title}`, 26, 34);
   // right panel
-  const x = VIEW_W - 250; inkBox(g, x, 12, 236, 74);
+  const x = VIEW_W - 264; inkBox(g, x, 12, 250, 74);
   g.font = `bold 16px ${FONT}`; g.fillStyle = COL.ink; g.textAlign = 'left';
   if (G.rec) {
     const blink = Math.sin(G.t * 10) > 0; g.fillStyle = blink ? COL.red : '#8a2a32';
@@ -1463,7 +1879,8 @@ function drawHUD(g) {
   } else {
     g.fillText('[R] Ghi Bóng Ma', x + 14, 34);
     g.font = `15px ${FONT}`; g.fillStyle = '#3b332a';
-    g.fillText(`Bóng Ma: ${G.ghosts.filter(q => q.active).length}/${MAX_GHOSTS}   ·   Đã tạo: ${G.stats.ghosts}`, x + 14, 54);
+    const mg = maxGhosts(), act = G.ghosts.filter(q => q.active).length;
+    g.fillText(`Bóng Ma: ${mg - act}/${mg} khả dụng  ·  đã tạo ${G.stats.ghosts}`, x + 14, 54);
     g.fillStyle = '#7a1f27'; g.fillText('[Backspace] Hồi sinh tại Đèn', x + 14, 74);
   }
   g.textAlign = 'right'; g.font = `13px ${FONT}`; g.fillStyle = 'rgba(230,220,203,.7)';
@@ -1475,9 +1892,30 @@ function drawHUD(g) {
     const hw = g.measureText(hint).width; g.fillStyle = 'rgba(203,192,173,.9)'; g.fillRect(12, VIEW_H - 32, hw + 20, 22);
     g.fillStyle = 'rgba(28,28,28,.75)'; g.textAlign = 'left'; g.fillText(hint, 22, VIEW_H - 16); g.globalAlpha = 1;
   }
-  if (ART.mode === 'vector') { g.font = `14px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 14); }
+  if (ART.mode === 'vector') { g.font = `14px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 40); }
+  g.restore();
+  drawLevelChips(g, VIEW_W - 128, VIEW_H - 34);
+}
+/* quick page select in a corner (for testing): click, or press 1 / 2 */
+function drawLevelChips(g, x, y) {
+  G.chips = [];
+  g.save(); g.font = `13px ${FONT}`; g.textAlign = 'right'; g.fillStyle = 'rgba(230,220,203,.6)'; g.fillText('Trang', x - 6, y + 16);
+  LEVELS.forEach((L, i) => {
+    const bx = x + i * 58, w = 52, h = 22, cur = G.scene === 'play' && G.levelIdx === i;
+    const hot = mouse.x >= bx && mouse.x <= bx + w && mouse.y >= y && mouse.y <= y + h;
+    g.fillStyle = cur ? 'rgba(0,168,150,.75)' : hot ? 'rgba(203,192,173,.95)' : 'rgba(203,192,173,.55)'; g.fillRect(bx, y, w, h);
+    g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.strokeRect(bx, y, w, h);
+    g.fillStyle = COL.ink; g.textAlign = 'center'; g.font = `bold 14px ${FONT}`; g.fillText(`${L.roman} [${i + 1}]`, bx + w / 2, y + 16);
+    G.chips.push({ x: bx, y, w, h, i });
+  });
   g.restore();
 }
+function chipClicked() {
+  if (!mouse.click || !G.chips) return -1;
+  const c = G.chips.find(c => mouse.x >= c.x && mouse.x <= c.x + c.w && mouse.y >= c.y && mouse.y <= c.y + c.h);
+  return c ? c.i : -1;
+}
+function jumpToLevel(i) { if (!LEVELS[i]) return; AudioSys.play('ui'); startLevel(LEVELS[i]); }
 function drawDialog(g, d, top = false) {
   const memo = d.style === 'memory', w = top ? 640 : 720, x = (VIEW_W - w) / 2;
   g.save(); g.font = memo ? `italic 19px ${FONT}` : `18px ${FONT}`;
@@ -1495,7 +1933,8 @@ function drawDialog(g, d, top = false) {
 function drawPause(g) {
   g.fillStyle = 'rgba(9,7,6,.8)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.save(); g.textAlign = 'center'; g.fillStyle = GLOOM.text; g.font = `bold 44px ${FONT_T}`; g.fillText('Tạm Dừng', VIEW_W / 2, VIEW_H / 2 - 10);
-  g.font = `18px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục · [M] bật/tắt nhạc', VIEW_W / 2, VIEW_H / 2 + 26); g.restore();
+  g.font = `18px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục · [M] bật/tắt nhạc', VIEW_W / 2, VIEW_H / 2 + 26);
+  g.fillText('Chọn trang nhanh: [1] Trang I · [2] Trang II', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
 }
 function drawButton(g, x, y, w, h, label, hot) {
   inkBox(g, x, y, w, h, hot ? 'rgba(150,200,188,.96)' : GLOOM.parchment);
@@ -1507,27 +1946,35 @@ function drawComplete(g) {
   const C = G.complete, a = clamp(C.t / 0.6, 0, 1);
   g.save(); g.globalAlpha = a; g.fillStyle = 'rgba(9,7,6,.88)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.textAlign = 'center'; g.fillStyle = COL.teal; g.font = `italic 18px ${FONT}`; g.fillText('— trang bản thảo đã được lật —', VIEW_W / 2, 140);
-  drawMixedTitle(g, [['Trang ', FONT_T, 700], ['I', FONT, 700], [' Hoàn Thành', FONT_T, 700]], VIEW_W / 2, 200, 54, GLOOM.text);
-  g.fillStyle = GLOOM.text; g.font = `italic 22px ${FONT}`; g.fillText('Đường Cong Ký Ức', VIEW_W / 2, 236);
+  const L = G.level.L, nxt = LEVELS[G.levelIdx + 1];
+  drawMixedTitle(g, [['Trang ', FONT_T, 700], [L.roman, FONT, 700], [' Hoàn Thành', FONT_T, 700]], VIEW_W / 2, 200, 54, GLOOM.text);
+  g.fillStyle = GLOOM.text; g.font = `italic 22px ${FONT}`; g.fillText(L.title, VIEW_W / 2, 236);
   const s = G.stats, mm = Math.floor(s.time / 60), ss = Math.floor(s.time % 60).toString().padStart(2, '0');
   g.font = `19px ${FONT}`; g.fillStyle = '#b8ad9a';
   g.fillText(`Thời gian: ${mm}:${ss}    ·    Bóng Ma đã bỏ lại: ${s.ghosts}    ·    Lần tan biến: ${s.deaths}`, VIEW_W / 2, 274);
   g.fillStyle = '#d8b98a'; g.font = `italic 18px ${FONT}`;
   g.fillText(`Mảnh ký ức của Người Vẽ: ${s.memories}/${G.level.memories.length}`, VIEW_W / 2, 300);
-  const hot = drawButton(g, VIEW_W / 2 - 170, 320, 340, 56, 'Sang Trang II  ▸  [Enter]', mouse.x > 0 && mouse.x > VIEW_W / 2 - 170 && mouse.x < VIEW_W / 2 + 170 && mouse.y > 320 && mouse.y < 376);
+  const hot = drawButton(g, VIEW_W / 2 - 170, 320, 340, 56, nxt ? `Sang ${nxt.page}  ▸  [Enter]` : 'Lật trang  ▸  [Enter]', mouse.x > 0 && mouse.x > VIEW_W / 2 - 170 && mouse.x < VIEW_W / 2 + 170 && mouse.y > 320 && mouse.y < 376);
   drawCharacter(g, 'zero', VIEW_W / 2, 470, 'idle', Math.floor(G.t * 6) % 4, 1, 1, 1.4, G.t);
   g.restore();
 }
 
 /* ---------- title / cutscene / next ---------- */
-function startIntro() {
-  G.scene = 'cutscene'; G.cut = { page: 'Lời Mở Đầu', lines: INTRO_LINES, idx: 0, chars: 0, hold: 0, done: () => startLevel(LEVEL1) };
-}
-function startInterlude() {
-  const s = G.stats;
-  try { localStorage.setItem('chronoInk.story', JSON.stringify({ page1: { ghosts: s.ghosts, abandoned: s.abandoned, memories: s.memories, time: Math.round(s.time) } })); } catch (e) { /* no storage */ }
+function startPageIntro(L) {
+  if (!L.intro) { startLevel(L); return; }
+  const runs = /^Trang /.test(L.intro.page) ? [['Trang ', FONT_T, 600], [L.roman, FONT, 700], [' · ' + L.title, FONT_T, 600]] : null;
   G.scene = 'cutscene'; G.menuT = 0; AudioSys.mode('title');
-  G.cut = { page: 'Giữa hai trang', lines: LEVEL1.interlude(s), idx: 0, chars: 0, hold: 0, done: () => { G.scene = 'next'; G.menuT = 0; } };
+  G.cut = { page: L.intro.page, runs, lines: L.intro.lines, idx: 0, chars: 0, hold: 0, done: () => startLevel(L) };
+}
+function startIntro() { startPageIntro(LEVEL1); }
+function startInterlude() {
+  const s = G.stats, L = G.level.L, nxt = LEVELS[G.levelIdx + 1];
+  try { const k = 'chronoInk.story', st = JSON.parse(localStorage.getItem(k) || '{}');
+    st['page' + L.id] = { ghosts: s.ghosts, abandoned: s.abandoned, memories: s.memories, time: Math.round(s.time) };
+    localStorage.setItem(k, JSON.stringify(st)); } catch (e) { /* no storage */ }
+  G.scene = 'cutscene'; G.menuT = 0; AudioSys.mode('title');
+  G.cut = { page: 'Giữa hai trang', lines: L.interlude(s), idx: 0, chars: 0, hold: 0,
+    done: () => { if (nxt) startPageIntro(nxt); else { G.scene = 'next'; G.menuT = 0; } } };
 }
 /* draw a line made of runs in different fonts, centred on x */
 function drawMixedTitle(g, runs, x, y, size, color) {
@@ -1579,6 +2026,9 @@ function renderTitle(g) {
   if (ART.mode === 'vector') g.fillText('(không đọc được ảnh sprite — đang dùng đồ họa vector)', VIEW_W / 2, 530);
   g.restore();
   g.drawImage(vignette, 0, 0);
+  g.save(); g.font = `italic 13px ${FONT}`; g.textAlign = 'right'; g.fillStyle = 'rgba(230,220,203,.55)';
+  g.fillText('chọn trang nhanh (thử nghiệm)', VIEW_W - 16, 22); g.restore();
+  drawLevelChips(g, VIEW_W - 128, 30);
   return { bx, by, bw, bh, hot };
 }
 function renderCutscene(g) {
@@ -1587,7 +2037,8 @@ function renderCutscene(g) {
   drawLighting(g, 0, 0, [[VIEW_W / 2, 250, 700, 0.85], [VIEW_W / 2, VIEW_H - 90, 200, 0.9]], 0.62);
   drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center';
-  g.fillStyle = '#4fd1bf'; g.font = `24px ${FONT_T}`; g.fillText(C.page, VIEW_W / 2, 66);
+  if (C.runs) drawMixedTitle(g, C.runs, VIEW_W / 2, 66, 24, '#4fd1bf');
+  else { g.fillStyle = '#4fd1bf'; g.font = `24px ${FONT_T}`; g.fillText(C.page, VIEW_W / 2, 66); }
   let y = 122;
   for (let i = Math.max(0, C.idx - 2); i <= C.idx && i < C.lines.length; i++) {   // last 3 lines stay on the page
     const L = C.lines[i], full = L.text, shown = i < C.idx ? full : full.slice(0, Math.floor(C.chars));
@@ -1609,6 +2060,15 @@ function renderCutscene(g) {
   g.fillText(done ? '[Space] tiếp tục  ·  [Esc] bỏ qua tất cả' : '[Space] hiện nhanh  ·  [Esc] bỏ qua tất cả', VIEW_W / 2, VIEW_H - 22);
   drawCharacter(g, 'zero', VIEW_W / 2, VIEW_H - 50, 'idle', Math.floor(t * 6) % 4, 1, 0.95, 1, t);
   g.restore(); g.drawImage(vignette, 0, 0);
+  const cl = C.lines[C.idx];
+  if (cl && cl.glitch) {                 // something with red eyes wakes in the margin (Trang IV foreshadowing)
+    const open = clamp((C.chars / cl.text.length) * 1.4, 0, 1) * (Math.sin(t * 2.3) > -0.85 ? 1 : 0.1), ex = VIEW_W - 150, ey = 178;
+    g.save(); g.globalCompositeOperation = 'lighter';
+    for (const dx of [-15, 15]) { const gr = g.createRadialGradient(ex + dx, ey, 0, ex + dx, ey, 26);
+      gr.addColorStop(0, `rgba(255,40,50,${0.55 * open})`); gr.addColorStop(1, 'rgba(255,40,50,0)'); g.fillStyle = gr; g.fillRect(ex + dx - 26, ey - 26, 52, 52);
+      g.fillStyle = `rgba(255,120,120,${open})`; g.beginPath(); g.ellipse(ex + dx + Math.sin(t * 17) * 1.5, ey, 6, 2.6 * open + 0.3, dx > 0 ? -0.2 : 0.2, 0, 7); g.fill(); }
+    g.restore();
+  }
 }
 function renderNext(g) {
   const t = G.menuT;
@@ -1617,12 +2077,13 @@ function renderNext(g) {
   for (let i = 0; i < 3; i++) drawCharacter(g, 'ghost', VIEW_W / 2 - 120 + i * 120, 450 - i * 20, 'idle', (Math.floor(t * 6) + i) % 4, 1, 0.55, 1.2, t + i);
   drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center'; g.fillStyle = '#4fd1bf'; g.font = `italic 24px ${FONT}`;
-  g.fillText('— Trang II —', VIEW_W / 2, 170);
-  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText('Bậc Thang Của Những Kẻ Đã Khuất', VIEW_W / 2, 224);
+  g.fillText('— Trang III —', VIEW_W / 2, 170);
+  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText('Điệu Vũ Nghịch Lý', VIEW_W / 2, 224);
   g.font = `italic 20px ${FONT}`; g.fillStyle = '#2a231c';
   g.fillText('Trang bản thảo này vẫn đang được phác thảo...', VIEW_W / 2, 272);
-  g.font = `18px ${FONT}`; g.fillText('[Enter] chơi lại Trang I   ·   [Esc] về màn hình chính', VIEW_W / 2, 318);
+  g.font = `18px ${FONT}`; g.fillText('[Enter] chơi lại Trang II   ·   [Esc] về màn hình chính', VIEW_W / 2, 318);
   g.restore(); g.drawImage(vignette, 0, 0);
+  drawLevelChips(g, VIEW_W - 128, VIEW_H - 34);
 }
 function renderLoading(g) {
   g.fillStyle = '#14110e'; g.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -1637,6 +2098,10 @@ let titleHit = null;
 function tick(dt) {
   G.menuT += dt;
   if (Input.pressed('mute')) AudioSys.toggleMute();
+  if (G.scene !== 'loading') {
+    const ci = chipClicked(), want = Input.pressed('lv1') ? 0 : Input.pressed('lv2') ? 1 : ci;
+    if (want >= 0) { jumpToLevel(want); Input.clear(); mouse.click = false; return; }
+  }
   switch (G.scene) {
     case 'title':
       if (Input.pressed('confirm') || (mouse.click && titleHit && titleHit.hot)) { startIntro(); AudioSys.play('ui'); }
@@ -1651,7 +2116,7 @@ function tick(dt) {
     }
     case 'play': updatePlay(dt); AudioSys.recording(!!G.rec && !G.paused); break;
     case 'next':
-      if (Input.pressed('confirm')) startLevel(LEVEL1);
+      if (Input.pressed('confirm')) startLevel(LEVEL2);
       else if (Input.pressed('pause')) { G.scene = 'title'; AudioSys.mode('title'); }
       break;
   }
@@ -1693,8 +2158,10 @@ async function boot() {
       new Promise(r => setTimeout(r, 3000))]);
   } catch (e) { /* fall back to system serif */ }
   try {
+    const trapP = loadImage(ASSET_SRC.traps).catch(() => null);
     const [z, gh, t] = await Promise.all([loadImage(ASSET_SRC.zero), loadImage(ASSET_SRC.ghost), loadImage(ASSET_SRC.tiles)]);
     const sheets = { zero: removeWhiteBackground(z), ghost: removeWhiteBackground(gh), tiles: removeWhiteBackground(t) };
+    const tr = await trapP; if (tr) sheets.traps = removeWhiteBackground(tr);
     buildSpriteArt(sheets); ART.mode = 'sprite';
   } catch (e) {
     console.warn('[CHRONO INK] sprites unavailable → vector mode:', e && e.message);
@@ -1706,12 +2173,12 @@ async function boot() {
 
 /* test / automation hooks */
 window.CHRONO = {
-  G, ART, LEVEL1, PHYS,
+  G, ART, LEVEL1, LEVEL2, LEVELS, PHYS,
   manual(on) { manual = !!on; },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   hold(a, on) { if (on) virtualHeld.add(a); else virtualHeld.delete(a); },
   tap(a) { pressQ.add(a); },
-  startLevel() { startLevel(LEVEL1); },
+  startLevel(n = 1) { startLevel(LEVELS[n - 1]); },
   vector() { buildVectorArt(); ART.mode = 'vector'; },
   render, AudioSys
 };

@@ -46,8 +46,9 @@ async function scenario(page, name, fn) {
       ' stains=' + W.stains.length + ' watchers=' + W.watchers.length + ' erasures=' + W.erasures.length);
     step(80); C.tap('confirm'); step(2); log.push('after Enter: scene=' + G.scene + ' page=' + (G.cut && G.cut.page) + ' lines=' + (G.cut && G.cut.lines.length));
     log.push('whisper line: ' + G.cut.lines[2].text);
-    for (let k = 0; k < 12 && G.scene === 'cutscene'; k++) { C.tap('skip'); step(2); }
-    log.push('INTERLUDE→ scene=' + G.scene);
+    const pages = [];
+    for (let k = 0; k < 40 && G.scene === 'cutscene'; k++) { if (!pages.includes(G.cut.page)) pages.push(G.cut.page); C.tap('skip'); step(2); }
+    log.push('INTERLUDE→ cutscenes [' + pages.join(' → ') + '] then scene=' + G.scene + ' level=' + (G.level && G.level.L.page));
   `);
 
   await scenario(page, 'CHEAT: elevator solo', `
