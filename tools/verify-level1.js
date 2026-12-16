@@ -42,6 +42,12 @@ async function scenario(page, name, fn) {
     log.push('lever=' + G.level.levers[0].on + ' G1 open=' + G.level.gates[0].open.toFixed(2) + ' elapsed=' + (G.stats.time-t0).toFixed(2));
     walkTo(2518, 3000); snap('door'); step(5);
     log.push('COMPLETE=' + !!G.complete + ' time=' + G.stats.time.toFixed(1) + ' ghosts=' + G.stats.ghosts + ' deaths=' + G.stats.deaths);
+    const W = G.level; log.push('STORY memories=' + G.stats.memories + '/' + W.memories.length + ' abandoned=' + G.stats.abandoned +
+      ' stains=' + W.stains.length + ' watchers=' + W.watchers.length + ' erasures=' + W.erasures.length);
+    step(80); C.tap('confirm'); step(2); log.push('after Enter: scene=' + G.scene + ' page=' + (G.cut && G.cut.page) + ' lines=' + (G.cut && G.cut.lines.length));
+    log.push('whisper line: ' + G.cut.lines[2].text);
+    for (let k = 0; k < 12 && G.scene === 'cutscene'; k++) { C.tap('skip'); step(2); }
+    log.push('INTERLUDE→ scene=' + G.scene);
   `);
 
   await scenario(page, 'CHEAT: elevator solo', `

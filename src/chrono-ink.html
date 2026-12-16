@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>CHRONO INK — Mực Thời Gian</title>
-<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard. You guide Zero, a living ink drop, across a dark, smoke-stained sketchbook page lit by lanterns, set to a gloomy music-box score, and press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down a seesaw and serves as a platform. Page I has an elevator, a spike pit seesaw and a double-gated exit; a puzzle platformer in the vein of time-clone games.">
+<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard. You guide Zero, a living ink drop, across a dark, smoke-stained sketchbook page lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down a seesaw and serves as a platform. Page I has an elevator, a spike pit seesaw and a double-gated exit; a puzzle platformer in the vein of time-clone games.">
 <style>
 /*__FONTS__*/
   html,body{margin:0;height:100%;background:#1C1C1C;overflow:hidden;}
@@ -540,8 +540,32 @@ const LEVEL1 = {
       text: 'Bập bênh chỉ nhấc đầu phải lên khi có sức nặng đè đầu bên trái. Hãy để quá khứ của ngươi đứng đó.' },
     { once: true, rect: [1880, 400, 120, 120], speaker: 'Giọng nói từ lề giấy',
       text: 'Hai lớp song sắt: Nút B cần có ai đó đứng giữ, còn Cần gạt C chỉ cần gạt một lần. Ngươi chỉ có một thân xác...' }
+  ],
+  /* ---- story layer (see docs/cot-truyen.md) ---- */
+  memories: [   // torn notes from the Artist, placed on the main path
+    { id: 1, x: 300, y: 1012, title: 'Mảnh ký ức 1/2 · nét chữ ở góc trang',
+      text: '"Ngày đầu tiên. Ta vẽ một giọt mực có đôi mắt. Trông nó cô đơn quá... nên ta hứa sẽ vẽ cho nó một con đường để đi."' },
+    { id: 2, x: 1905, y: 494, title: 'Mảnh ký ức 2/2 · nét chữ bị tẩy dở',
+      text: '"Lại hỏng một nét. Ta tẩy đi, vẽ lại, rồi lại tẩy. Giấy mỏng dần... Có lẽ thứ đáng sợ trong cuốn sổ này không phải cục tẩy, mà là bàn tay không dám giữ lại những nét vẽ chưa hoàn hảo."' }
+  ],
+  erased: [[700, 1040, 1], [1230, 680, -1], [2300, 1040, -1]],   // half-erased ink figures (x, floorY, facing)
+  whispers: { 1: '...đừng đi...', 3: '...lạnh quá...', 5: '...ngươi quên ta rồi sao...?' },
+  firstAbandon: 'Tốt. Đừng ngoái lại. Những cái bóng chỉ là mực thừa — cứ để chúng ở lại phía sau.',
+  interlude: s => [
+    { who: 'voice', text: 'Một trang đã lật. Ngươi làm tốt lắm — chẳng cần mang theo thứ gì ở phía sau.' },
+    { who: 'zero', text: 'Lạ thật... Mỗi lần tua ngược, ta lại thấy mình nhẹ đi một chút. Và lạnh hơn một chút.' },
+    { who: 'whisper', text: `...${s.ghosts} cái bóng vẫn còn đứng lại ở Trang I... nhìn theo ngươi...` },
+    { who: 'voice', text: s.memories >= 2
+        ? 'Đừng bận tâm những dòng chữ nguệch ngoạc ở góc giấy. Kẻ viết chúng đã bỏ đi từ lâu. Trang II đang chờ.'
+        : 'Đừng nghe tiếng giấy sột soạt. Trang II đang chờ — và Kẻ Xóa Sổ cũng vậy.' }
   ]
 };
+const SPEAKER = { voice: 'Giọng nói từ lề giấy', zero: 'Zero', whisper: '(tiếng thì thầm)', narr: '' };
+const INTRO_LINES = [
+  { who: 'zero', text: 'Trang 0: Ta tỉnh dậy giữa những nét mực khô lạnh của một cuốn sổ bỏ hoang...' },
+  { who: 'narr', text: "Giọng nói từ lề giấy vang lên: 'Vượt qua 5 trang bản thảo, đánh bại Kẻ Xóa Sổ ở trang cuối, ngươi sẽ bước ra thế giới thực.'" },
+  { who: 'voice', text: 'Một giọt mực đơn độc không thể tự mở lối. Hãy mượn sức mạnh từ chính quá khứ của ngươi...' }
+];
 
 /* ------------------------------------------------------------------ *
  * 6b. AUDIO — procedural gloomy score + SFX (WebAudio, no files)
@@ -673,6 +697,8 @@ const AudioSys = (() => {
         case 'respawn': tone(t, 120, 300, 0.5, 'sine', 0.06); noise(t, 0.5, 'bandpass', 300, 0.04, 1500); break;
         case 'type': noise(t, 0.018, 'highpass', 3500 + Math.random() * 1500, 0.02); break;
         case 'ui': bell(74, t, 0.07); break;
+        case 'memory': noise(t, 0.35, 'bandpass', 2200, 0.05, 900); [57, 62, 65].forEach((n, i) => bell(n + 12, t + 0.1 + i * 0.25, 0.08)); break;
+        case 'whisper': noise(t, 1.4, 'bandpass', 700, 0.07, 1400); noise(t + 0.3, 1.0, 'bandpass', 1100, 0.04, 500); bell(61, t + 0.2, 0.04); break;
       }
     }
   };
@@ -721,6 +747,8 @@ function buildWorld(L) {
   W.door = { ...L.door, open: false, glow: 0 };
   W.checkpoints = L.checkpoints.map(c => ({ ...c, active: false, glow: 0 }));
   W.triggers = L.triggers.map(t => ({ ...t, done: false }));
+  W.memories = (L.memories || []).map(m => ({ ...m, got: false }));
+  W.stains = []; W.watchers = []; W.erasures = [];
   // elevator (one-way moving platform)
   const E = L.elevator;
   W.elevator = { ...E, y: E.top, dy: 0, kind: 'elevator', moving: false,
@@ -750,8 +778,8 @@ function newPlayer(x, y) {
 function startLevel(L) {
   G.level = buildWorld(L); G.player = newPlayer(L.start.x, L.start.y);
   G.respawn = { x: L.start.x, y: L.start.y };
-  G.ghosts = []; G.rec = null; G.particles = []; G.floaters = []; G.dialog = null; G.rewindFx = null;
-  G.stats = { time: 0, ghosts: 0, deaths: 0 }; G.complete = null; G.paused = false; G.stuck = null;
+  G.ghosts = []; G.rec = null; G.particles = []; G.floaters = []; G.dialog = null; G.dialogQ = []; G.memo = null; G.rewindFx = null;
+  G.stats = { time: 0, ghosts: 0, deaths: 0, abandoned: 0, memories: 0 }; G.complete = null; G.paused = false; G.stuck = null;
   const p = G.player; G.cam.x = clamp(p.x - VIEW_W / 2, 0, L.W - VIEW_W); G.cam.y = clamp(p.y - VIEW_H / 2, 0, L.H - VIEW_H);
   G.scene = 'play'; AudioSys.mode('play');
 }
@@ -799,14 +827,15 @@ function finishRecording() {
   AudioSys.play('rewind');
   // spawn ghost
   const gh = { frames: R.frames, i: 0, x: R.start.x, y: R.start.y, w: BODY_W, h: BODY_H, dx: 0, dy: 0,
-    active: true, fade: 0.45, facing: R.start.facing, anim: 'idle', frame: 0, kind: 'ghost', tag: null,
+    active: true, phase: 'play', lingerT: 0, fade: 0.45, facing: R.start.facing, anim: 'idle', frame: 0, kind: 'ghost', tag: null,
     surface(b) { return (b.x + b.w > this.x + 4 && b.x < this.x + this.w - 4) ? this.y : null; } };
   G.ghosts.push(gh); G.stats.ghosts++;
-  while (G.ghosts.length > MAX_GHOSTS) { const o = G.ghosts.shift(); dissolve(o); }
+  while (G.ghosts.filter(q => q.active).length > MAX_GHOSTS) { const o = G.ghosts.find(q => q.active); abandonGhost(o); G.ghosts.splice(G.ghosts.indexOf(o), 1); }
   // rewind effect: ink trail retracting from the end of the path to the start
   const pts = []; for (let i = 0; i < R.frames.length; i += 3) { const f = R.frames[i]; pts.push([f[0] + BODY_W / 2, f[1] + BODY_H / 2]); }
   pts.push([p.x + p.w / 2, p.y + p.h / 2]);
   G.rewindFx = { pts, t: 0, dur: 0.38 };
+  G.level.erasures.push(pts.slice()); if (G.level.erasures.length > 30) G.level.erasures.shift();   // eraser streak stays on the page
   burst(p.x + p.w / 2, p.y + p.h / 2, 18, COL.ink, 160, 0.6);
   // rewind Zero
   p.x = R.start.x; p.y = R.start.y; p.facing = R.start.facing; p.vx = 0; p.vy = 0; p.ground = null; p.grounded = false;
@@ -816,21 +845,36 @@ function finishRecording() {
 }
 function dissolve(gh) { for (let i = 0; i < 14; i++) addParticle(gh.x + Math.random() * gh.w, gh.y + Math.random() * gh.h, (Math.random() - .5) * 60, -30 - Math.random() * 60, 0.7, 2 + Math.random() * 2.5, 'rgba(108,117,125,1)'); }
 
+/* a ghost whose time ran out: it stays behind as an ink stain and a faint watcher */
+function abandonGhost(gh) {
+  const W = G.level, L = W.L;
+  dissolve(gh); AudioSys.play('dissolve');
+  const fx = gh.x + gh.w / 2, fy = gh.y + gh.h;
+  W.watchers.push({ x: fx, y: fy, ph: Math.random() * 6 }); if (W.watchers.length > 14) W.watchers.shift();
+  if (W.solids.some(r => Math.abs(r.y - fy) < 3 && fx > r.x && fx < r.x + r.w)) W.stains.push({ x: fx, y: fy, seed: Math.floor(Math.random() * 1000) });
+  const n = ++G.stats.abandoned;
+  if (L.whispers && L.whispers[n]) { floater(fx, gh.y - 10, L.whispers[n], 'rgba(200,206,212,1)', 'whisper'); AudioSys.play('whisper'); }
+  if (n === 1 && L.firstAbandon) say(SPEAKER.voice, L.firstAbandon, 'voice');
+}
 function updateGhosts(dt) {
-  const W = G.level;
+  const p = G.player;
   for (const gh of G.ghosts) {
     const px = gh.x, py = gh.y;
-    if (gh.active) {
+    if (gh.phase === 'play') {
       gh.i++;
-      if (gh.i >= gh.frames.length) { gh.active = false; gh.tag = null; dissolve(gh); AudioSys.play('dissolve'); }
+      if (gh.i >= gh.frames.length) { gh.phase = 'linger'; gh.active = false; gh.tag = null; gh.lingerT = 0; }
       else {
         const f = gh.frames[gh.i];
         gh.x = f[0]; gh.y = f[1]; gh.facing = f[2]; gh.anim = ANIM_NAME[f[3]]; gh.frame = f[4]; gh.tag = f[5];
       }
+    } else if (gh.phase === 'linger') {      // stops, turns to look at Zero, reaches out
+      gh.lingerT += dt; gh.facing = p.x + p.w / 2 >= gh.x + gh.w / 2 ? 1 : -1;
+      gh.anim = gh.lingerT > 0.4 ? 'jump' : 'idle'; gh.frame = 0;
+      if (gh.lingerT > 1.15) { gh.phase = 'fade'; abandonGhost(gh); }
     } else gh.fade -= dt;
     gh.dx = gh.x - px; gh.dy = gh.y - py;
   }
-  G.ghosts = G.ghosts.filter(g => g.active || g.fade > 0);
+  G.ghosts = G.ghosts.filter(g => g.phase !== 'fade' || g.fade > 0);
 }
 // after platforms moved: ghosts that were recorded standing on a moving platform follow it
 function snapGhostsToPlatforms() {
@@ -857,8 +901,11 @@ function burst(x, y, n, color, spd, life) {
 function splash(x, y, n, color = COL.ink) {
   for (let i = 0; i < n; i++) addParticle(x + (Math.random() - .5) * 16, y - 2, (Math.random() - .5) * 160, -60 - Math.random() * 160, 0.5 + Math.random() * 0.3, 1.5 + Math.random() * 2.5, color, 900);
 }
-function floater(x, y, text, color = COL.teal) { G.floaters.push({ x, y, text, color, t: 0 }); }
-function say(speaker, text) { G.dialog = { speaker, text, chars: 0, hold: 0 }; }
+function floater(x, y, text, color = COL.teal, style = '') { G.floaters.push({ x, y, text, color, style, t: 0, life: style === 'whisper' ? 3.6 : 2.2 }); }
+function say(speaker, text, style = 'voice', hold = 4.5) {
+  const d = { speaker, text, style, hold, chars: 0, t: 0 };
+  if (!G.dialog) G.dialog = d; else (G.dialogQ || (G.dialogQ = [])).push(d);
+}
 
 /* ------------------------------------------------------------------ *
  * 11. PLAY UPDATE
@@ -872,7 +919,7 @@ function killPlayer(manual) {
 }
 function respawnPlayer() {
   const p = G.player, r = G.respawn;
-  for (const gh of G.ghosts) if (gh.active) dissolve(gh);
+  for (const gh of G.ghosts) if (gh.phase !== 'fade') abandonGhost(gh);
   G.ghosts = []; G.rec = null;
   Object.assign(p, newPlayer(r.x, r.y)); p.smearT = 0.2; AudioSys.play('respawn');
   burst(r.x, r.y - 20, 18, COL.teal, 120, 0.6);
@@ -883,10 +930,11 @@ function updatePlay(dt) {
   if (Input.pressed('pause')) { G.paused = !G.paused; }
   if (G.paused) { if (Input.pressed('confirm')) G.paused = false; return; }
   if (G.complete) { G.complete.t += dt; updateParticles(dt);
-    if (G.complete.t > 0.6 && (Input.pressed('confirm') || mouse.click)) { G.scene = 'next'; G.menuT = 0; AudioSys.mode('title'); }
+    if (G.complete.t > 0.6 && (Input.pressed('confirm') || mouse.click)) startInterlude();
     return; }
   G.t += dt; G.stats.time += dt;
 
+  if (Input.pressed('confirm') && (G.memo || G.dialog)) { const d = G.memo || G.dialog; if (d.chars < d.text.length) d.chars = d.text.length; else if (d === G.memo) G.memo = null; else G.dialog = G.dialogQ.shift() || null; }
   if (Input.pressed('respawn') && !p.dead) killPlayer(true);
   if (Input.pressed('debug')) G.debug = !G.debug;
 
@@ -973,10 +1021,15 @@ function updatePlay(dt) {
       if (tr.done) continue; const [x, y, w, h] = tr.rect;
       if (overlap(p, { x, y, w, h })) { tr.done = true; say(tr.speaker, tr.text); }
     }
+    for (const m of W.memories) {         // torn notes of the Artist
+      if (m.got || !overlap(p, { x: m.x - 16, y: m.y - 16, w: 32, h: 32 })) continue;
+      m.got = true; G.stats.memories++; AudioSys.play('memory');
+      burst(m.x, m.y, 24, 'rgba(216,190,140,1)', 120, 0.9);
+      G.memo = { speaker: m.title, text: m.text, style: 'memory', hold: 9, chars: 0, t: 0 };
+    }
     const d = W.door;
     if (d.open && Math.abs(p.x + p.w / 2 - d.x) < 22 && p.y + p.h > d.y - 60 && p.y + p.h <= d.y + 2) {
       G.complete = { t: 0 }; AudioSys.mode('complete'); burst(d.x, d.y - 40, 50, COL.teal, 220, 1.2);
-      say('Giọng nói từ lề giấy', 'Ngươi đã vượt qua Trang I. Những cái bóng ở lại phía sau... chúng sẽ chờ.');
     }
   }
   for (const c of W.checkpoints) c.glow = approach(c.glow, c.active ? 1 : 0, dt * 2);
@@ -1051,8 +1104,9 @@ function updateParticles(dt) {
   for (const q of G.particles) { q.vy += q.grav * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
   G.particles = G.particles.filter(q => q.life > 0);
   for (const f of G.floaters) f.t += dt;
-  G.floaters = G.floaters.filter(f => f.t < 2.2);
-  if (G.dialog) { const d = G.dialog; if (d.chars < d.text.length) { const c0 = Math.floor(d.chars / 3); d.chars += dt * 48; if (Math.floor(d.chars / 3) !== c0) AudioSys.play('type'); } else { d.hold += dt; if (d.hold > 4.5) G.dialog = null; } }
+  G.floaters = G.floaters.filter(f => f.t < f.life);
+  if (G.memo) { const m = G.memo; if (m.chars < m.text.length) m.chars += dt * 52; else { m.t += dt; if (m.t > m.hold) G.memo = null; } }
+  if (G.dialog) { const d = G.dialog; if (d.chars < d.text.length) { const c0 = Math.floor(d.chars / 3); d.chars += dt * 48; if (Math.floor(d.chars / 3) !== c0) AudioSys.play('type'); } else { d.t += dt; if (d.t > d.hold) G.dialog = (G.dialogQ && G.dialogQ.shift()) || null; } }
 }
 
 function updateCamera(dt) {
@@ -1075,6 +1129,7 @@ function renderPlay(g) {
   drawFog(g, camX, camY, G.t);
   g.save(); g.translate(-camX, -camY);
 
+  drawPageScars(g, W);
   // pit pillar & elevator gantry (behind terrain)
   const S = W.seesaw;
   g.fillStyle = '#3a3633'; g.fillRect(S.px - 14, S.py + 8, 28, 880 - S.py - 8);
@@ -1099,6 +1154,12 @@ function renderPlay(g) {
   const [sx, sy, sw] = L.spikeArt;
   for (let x = sx; x < sx + sw; x += 80) drawProp(g, ART.props.spikes, x + 40, sy + 4);
 
+  // ink stains where ghosts were left behind
+  for (const st of W.stains) {
+    g.fillStyle = 'rgba(12,10,9,.62)'; g.beginPath(); g.ellipse(st.x, st.y - 1, 17, 4.5, 0, 0, 7); g.fill();
+    for (let i = 0; i < 4; i++) { const a = hash2(st.seed, i), b = hash2(st.seed, i + 9);
+      g.beginPath(); g.arc(st.x + (a - .5) * 46, st.y - 1 - b * 2, 1.4 + b * 2.2, 0, 7); g.fill(); }
+  }
   // wires on top of terrain (embedded look)
   for (const wv of L.wires) {
     const on = condTrue(W, wv.cond);
@@ -1108,7 +1169,7 @@ function renderPlay(g) {
   }
 
   // labels A / B / C
-  g.font = `bold 18px ${FONT_T}`; g.textAlign = 'center';
+  g.font = `bold 19px ${FONT}`; g.textAlign = 'center';
   for (const [t, x, y] of L.labels) { g.fillStyle = COL.ink; g.fillText(t, x, y); g.beginPath(); g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.arc(x, y - 6, 13, 0, 7); g.stroke(); }
 
   // levers, checkpoints, door, gates
@@ -1117,6 +1178,13 @@ function renderPlay(g) {
   drawDoor(g, W.door);
   for (const gt of W.gates) drawGate(g, gt, condTrue(W, gt.cond));
 
+  // memory scraps
+  for (const m of W.memories) if (!m.got) drawMemoryScrap(g, m);
+  // the abandoned ones keep watching
+  for (const w of W.watchers) {
+    const f = p.x + p.w / 2 >= w.x ? 1 : -1;
+    drawCharacter(g, 'ghost', w.x, w.y, 'idle', Math.floor(G.t * 3 + w.ph) % 4, f, 0.12 + Math.sin(G.t * 1.3 + w.ph) * 0.04, 1, G.t + w.ph);
+  }
   // moving platforms
   drawElevator(g, W.elevator);
   drawSeesaw(g, S);
@@ -1133,8 +1201,9 @@ function renderPlay(g) {
 
   // ghosts
   for (const gh of G.ghosts) {
-    const a = gh.active ? 0.78 : 0.78 * Math.max(0, gh.fade / 0.45);
-    drawCharacter(g, 'ghost', gh.x + gh.w / 2, gh.y + gh.h, gh.anim, gh.frame, gh.facing, a, 1, G.t + gh.i * 0.01);
+    const a = gh.phase === 'play' ? 0.78 : gh.phase === 'linger' ? 0.78 - gh.lingerT * 0.15 : 0.6 * Math.max(0, gh.fade / 0.45);
+    const shiver = gh.phase === 'linger' ? Math.sin(G.t * 40) * 0.8 : 0;
+    drawCharacter(g, 'ghost', gh.x + gh.w / 2 + shiver, gh.y + gh.h, gh.anim, gh.frame, gh.facing, a, 1, G.t + gh.i * 0.01);
     if (gh.active) {   // remaining time bar
       const rem = 1 - gh.i / gh.frames.length;
       g.fillStyle = 'rgba(108,117,125,.35)'; g.fillRect(gh.x - 2, gh.y - 18, gh.w + 4, 3);
@@ -1174,8 +1243,14 @@ function renderPlay(g) {
   // particles & floaters
   for (const q of G.particles) { g.globalAlpha = clamp(q.life / q.max, 0, 1); g.fillStyle = q.color; g.beginPath(); g.arc(q.x, q.y, q.size, 0, 7); g.fill(); }
   g.globalAlpha = 1;
-  g.font = `italic bold 18px ${FONT}`; g.textAlign = 'center';
-  for (const f of G.floaters) { g.globalAlpha = clamp(2.2 - f.t, 0, 1); g.fillStyle = f.color; g.fillText(f.text, f.x, f.y - f.t * 18); }
+  g.textAlign = 'center';
+  for (const f of G.floaters) {
+    g.globalAlpha = clamp(Math.min(f.t * 3, f.life - f.t), 0, 1);
+    if (f.style === 'whisper') {
+      g.font = `italic 19px ${FONT}`; g.fillStyle = f.color; g.shadowColor = 'rgba(0,0,0,.9)'; g.shadowBlur = 6;
+      g.fillText(f.text, f.x + Math.sin(G.t * 31) * 1.2, f.y - f.t * 7); g.shadowBlur = 0;
+    } else { g.font = `italic bold 18px ${FONT}`; g.fillStyle = f.color; g.fillText(f.text, f.x, f.y - f.t * 18); }
+  }
   g.globalAlpha = 1;
 
   if (G.debug) drawDebug(g);
@@ -1193,10 +1268,14 @@ function renderPlay(g) {
   for (let x = L.spikeArt[0] + 40; x < L.spikeArt[0] + L.spikeArt[2]; x += 80) lights.push([x, L.spikeArt[1] - 20, 110, 0.5]);
   if (W.elevator.moving) lights.push([W.elevator.x + W.elevator.w / 2, W.elevator.y, 120, 0.5]);
   if (G.rec) lights.push([G.rec.start.x + BODY_W / 2, G.rec.start.y + 20, 120, 0.5]);
+  for (const m of W.memories) if (!m.got) lights.push([m.x, m.y, 150, 0.75]);
+  for (const gh of G.ghosts) if (gh.phase === 'linger') lights.push([gh.x + gh.w / 2, gh.y + 10, 110, 0.5]);
   drawLighting(g, camX, camY, lights);
   g.save(); g.globalCompositeOperation = 'lighter';
   for (const c of W.checkpoints) if (c.active) tealGlow(g, c.x + 14 - camX, c.y - 40 - camY, 120 * fl, 0.16);
   if (W.door.open) tealGlow(g, W.door.x - camX, W.door.y - 45 - camY, 140, 0.18 + Math.sin(G.t * 3) * 0.04);
+  for (const m of W.memories) if (!m.got) { const gr = g.createRadialGradient(m.x - camX, m.y - camY, 0, m.x - camX, m.y - camY, 50);
+    gr.addColorStop(0, 'rgba(255,210,150,.16)'); gr.addColorStop(1, 'rgba(255,210,150,0)'); g.fillStyle = gr; g.fillRect(m.x - camX - 50, m.y - camY - 50, 100, 100); }
   for (let x = L.spikeArt[0] + 40; x < L.spikeArt[0] + L.spikeArt[2]; x += 80) {
     const gr = g.createRadialGradient(x - camX, L.spikeArt[1] - 15 - camY, 0, x - camX, L.spikeArt[1] - 15 - camY, 60);
     gr.addColorStop(0, 'rgba(230,57,70,.12)'); gr.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = gr; g.fillRect(x - camX - 60, L.spikeArt[1] - 75 - camY, 120, 120); }
@@ -1209,6 +1288,7 @@ function renderPlay(g) {
   g.drawImage(vignette, 0, 0);
   drawHUD(g);
   if (G.dialog && !G.complete) drawDialog(g, G.dialog);
+  if (G.memo && !G.complete) drawDialog(g, G.memo, true);
   if (G.paused) drawPause(g);
   if (G.complete) drawComplete(g);
 }
@@ -1251,6 +1331,32 @@ function drawTerrain(g, camX, camY) {
   g.save(); g.strokeStyle = COL.ink; g.lineWidth = 3; g.lineCap = 'round'; g.stroke(W.edgePath); g.restore();
 }
 
+/* eraser streaks left by every rewind + half-erased figures already on the page */
+function drawPageScars(g, W) {
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const [x, y, f] of W.L.erased || []) {
+    drawCharacter(g, 'zero', x, y, 'idle', 0, f, 0.5, 1, 0);           // an old ink figure...
+    g.strokeStyle = 'rgba(160,150,132,.92)'; g.lineWidth = 8; g.beginPath();   // ...rubbed out from the feet up
+    for (let i = 0; i < 7; i++) { const yy = y - 2 - i * 5; g.lineTo(x + (i % 2 ? 17 : -17), yy); } g.stroke();
+    g.strokeStyle = 'rgba(160,150,132,.5)'; g.lineWidth = 5; g.beginPath(); g.moveTo(x - 20, y - 40); g.lineTo(x + 22, y - 30); g.stroke();
+  }
+  for (const pts of W.erasures) {
+    if (pts.length < 2) continue;
+    for (const [lw, c] of [[20, 'rgba(205,195,175,.07)'], [6, 'rgba(225,215,195,.09)']]) {
+      g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+    }
+  }
+  g.restore();
+}
+function drawMemoryScrap(g, m) {
+  const bob = Math.sin(G.t * 2 + m.id) * 3;
+  g.save(); g.translate(m.x, m.y + bob); g.rotate(Math.sin(G.t * 1.3 + m.id) * 0.12 - 0.1);
+  g.fillStyle = '#d9c7a2'; g.strokeStyle = COL.ink; g.lineWidth = 1.3;
+  g.beginPath(); g.moveTo(-12, -8); g.lineTo(9, -10); g.lineTo(12, -2); g.lineTo(10, 9); g.lineTo(-3, 7); g.lineTo(-11, 10); g.closePath(); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(60,40,20,.8)'; g.lineWidth = 1;
+  for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(-8, -4 + i * 4); g.quadraticCurveTo(-1, -6 + i * 4, 7, -4 + i * 4); g.stroke(); }
+  g.restore();
+}
 function drawElevatorRig(g, E) {
   const cx = E.x + E.w / 2, gy = E.top - 120;
   g.save(); g.lineCap = 'round';
@@ -1362,6 +1468,7 @@ function drawHUD(g) {
   }
   g.textAlign = 'right'; g.font = `13px ${FONT}`; g.fillStyle = 'rgba(230,220,203,.7)';
   g.fillText(AudioSys.muted ? '♪ tắt  [M]' : '♪ bật  [M]', VIEW_W - 16, 104);
+  g.fillStyle = 'rgba(216,185,138,.85)'; g.fillText(`✎ Ký ức ${G.stats.memories}/${G.level.memories.length}`, VIEW_W - 92, 104);
   const ha = clamp(30 - G.stats.time, 0, 1);       // controls hint fades after 30 s
   if (ha > 0 && !G.dialog) {
     g.globalAlpha = ha; g.font = `14px ${FONT}`; const hint = 'A/D di chuyển · W/Space nhảy · R Bóng Ma · Backspace hồi sinh · Esc tạm dừng';
@@ -1371,14 +1478,18 @@ function drawHUD(g) {
   if (ART.mode === 'vector') { g.font = `14px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 14); }
   g.restore();
 }
-function drawDialog(g, d) {
-  const w = 720, h = 92, x = (VIEW_W - w) / 2, y = VIEW_H - h - 34;
-  inkBox(g, x, y, w, h);
-  g.save(); g.textAlign = 'left';
-  g.fillStyle = COL.teal; g.font = `italic bold 16px ${FONT}`; g.fillText(d.speaker, x + 18, y + 24);
-  g.fillStyle = COL.ink; g.font = `18px ${FONT}`;
-  const lines = wrapText(g, d.text, w - 36); let left = Math.floor(d.chars);
-  lines.forEach((ln, i) => { if (left <= 0) return; g.fillText(ln.slice(0, left), x + 18, y + 48 + i * 21); left -= ln.length + 1; });
+function drawDialog(g, d, top = false) {
+  const memo = d.style === 'memory', w = top ? 640 : 720, x = (VIEW_W - w) / 2;
+  g.save(); g.font = memo ? `italic 19px ${FONT}` : `18px ${FONT}`;
+  const lines = wrapText(g, d.text, w - 36), h = 46 + lines.length * 22, y = top ? 112 : VIEW_H - h - 30;
+  inkBox(g, x, y, w, h, memo ? 'rgba(222,203,165,.97)' : GLOOM.parchment);
+  g.textAlign = 'left';
+  g.fillStyle = memo ? '#6b4423' : d.style === 'zero' ? COL.ink : COL.teal;
+  g.font = d.style === 'zero' ? `bold 16px ${FONT}` : `italic bold 16px ${FONT}`; g.fillText(d.speaker, x + 18, y + 24);
+  g.fillStyle = memo ? '#3a2614' : COL.ink; g.font = memo ? `italic 19px ${FONT}` : `18px ${FONT}`;
+  let left = Math.floor(d.chars);
+  lines.forEach((ln, i) => { if (left <= 0) return; g.fillText(ln.slice(0, left), x + 18, y + 48 + i * 22); left -= ln.length + 1; });
+  if (d.chars >= d.text.length) { g.textAlign = 'right'; g.font = `13px ${FONT}`; g.fillStyle = 'rgba(28,28,28,.5)'; g.fillText('[Enter] đóng', x + w - 14, y + h - 10); }
   g.restore();
 }
 function drawPause(g) {
@@ -1400,18 +1511,24 @@ function drawComplete(g) {
   g.fillStyle = GLOOM.text; g.font = `italic 22px ${FONT}`; g.fillText('Đường Cong Ký Ức', VIEW_W / 2, 236);
   const s = G.stats, mm = Math.floor(s.time / 60), ss = Math.floor(s.time % 60).toString().padStart(2, '0');
   g.font = `19px ${FONT}`; g.fillStyle = '#b8ad9a';
-  g.fillText(`Thời gian: ${mm}:${ss}    ·    Bóng Ma đã bỏ lại: ${s.ghosts}    ·    Lần tan biến: ${s.deaths}`, VIEW_W / 2, 282);
+  g.fillText(`Thời gian: ${mm}:${ss}    ·    Bóng Ma đã bỏ lại: ${s.ghosts}    ·    Lần tan biến: ${s.deaths}`, VIEW_W / 2, 274);
+  g.fillStyle = '#d8b98a'; g.font = `italic 18px ${FONT}`;
+  g.fillText(`Mảnh ký ức của Người Vẽ: ${s.memories}/${G.level.memories.length}`, VIEW_W / 2, 300);
   const hot = drawButton(g, VIEW_W / 2 - 170, 320, 340, 56, 'Sang Trang II  ▸  [Enter]', mouse.x > 0 && mouse.x > VIEW_W / 2 - 170 && mouse.x < VIEW_W / 2 + 170 && mouse.y > 320 && mouse.y < 376);
   drawCharacter(g, 'zero', VIEW_W / 2, 470, 'idle', Math.floor(G.t * 6) % 4, 1, 1, 1.4, G.t);
   g.restore();
 }
 
 /* ---------- title / cutscene / next ---------- */
-const INTRO = [
-  'Trang 0: Ta tỉnh dậy giữa những nét mực khô lạnh của một cuốn sổ bỏ hoang...',
-  "Giọng nói từ lề giấy vang lên: 'Vượt qua 5 trang bản thảo, đánh bại Kẻ Xóa Sổ ở trang cuối, ngươi sẽ bước ra thế giới thực.'",
-  'Một giọt mực đơn độc không thể tự mở lối. Hãy mượn sức mạnh từ chính quá khứ của ngươi...'
-];
+function startIntro() {
+  G.scene = 'cutscene'; G.cut = { page: 'Trang 0', lines: INTRO_LINES, idx: 0, chars: 0, hold: 0, done: () => startLevel(LEVEL1) };
+}
+function startInterlude() {
+  const s = G.stats;
+  try { localStorage.setItem('chronoInk.story', JSON.stringify({ page1: { ghosts: s.ghosts, abandoned: s.abandoned, memories: s.memories, time: Math.round(s.time) } })); } catch (e) { /* no storage */ }
+  G.scene = 'cutscene'; G.menuT = 0; AudioSys.mode('title');
+  G.cut = { page: 'Giữa hai trang', lines: LEVEL1.interlude(s), idx: 0, chars: 0, hold: 0, done: () => { G.scene = 'next'; G.menuT = 0; } };
+}
 /* draw a line made of runs in different fonts, centred on x */
 function drawMixedTitle(g, runs, x, y, size, color) {
   g.save(); g.textAlign = 'left';
@@ -1470,17 +1587,24 @@ function renderCutscene(g) {
   drawLighting(g, 0, 0, [[VIEW_W / 2, 250, 700, 0.85], [VIEW_W / 2, VIEW_H - 90, 200, 0.9]], 0.62);
   drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center';
-  g.fillStyle = '#4fd1bf'; g.font = `24px ${FONT_T}`; g.fillText('Trang 0', VIEW_W / 2, 74);
-  g.font = `23px ${FONT}`;
-  let y = 150;
-  for (let i = 0; i <= C.idx && i < INTRO.length; i++) {
-    const full = INTRO[i], shown = i < C.idx ? full : full.slice(0, Math.floor(C.chars));
+  g.fillStyle = '#4fd1bf'; g.font = `24px ${FONT_T}`; g.fillText(C.page, VIEW_W / 2, 66);
+  let y = 122;
+  for (let i = Math.max(0, C.idx - 2); i <= C.idx && i < C.lines.length; i++) {   // last 3 lines stay on the page
+    const L = C.lines[i], full = L.text, shown = i < C.idx ? full : full.slice(0, Math.floor(C.chars));
+    const old = i < C.idx, whisper = L.who === 'whisper';
+    if (SPEAKER[L.who]) {
+      g.font = L.who === 'zero' ? `bold 15px ${FONT}` : `italic bold 15px ${FONT}`;
+      g.fillStyle = L.who === 'voice' ? 'rgba(0,120,108,' + (old ? .5 : 1) + ')' : L.who === 'whisper' ? 'rgba(70,74,78,' + (old ? .45 : .9) + ')' : 'rgba(20,16,12,' + (old ? .5 : 1) + ')';
+      g.fillText(SPEAKER[L.who], VIEW_W / 2, y); y += 26;
+    }
+    g.font = whisper ? `italic 23px ${FONT}` : `23px ${FONT}`;
     const lines = wrapText(g, full, 760); let left = shown.length;
-    g.fillStyle = i < C.idx ? 'rgba(20,16,12,.5)' : COL.ink;
-    for (const ln of lines) { if (left > 0) g.fillText(ln.slice(0, left), VIEW_W / 2, y); left -= ln.length + 1; y += 31; }
-    y += 26;
+    g.fillStyle = whisper ? (old ? 'rgba(60,64,68,.4)' : 'rgba(52,56,60,.92)') : old ? 'rgba(20,16,12,.45)' : COL.ink;
+    const jx = whisper && !old ? Math.sin(t * 29) * 1.3 : 0;
+    for (const ln of lines) { if (left > 0) g.fillText(ln.slice(0, left), VIEW_W / 2 + jx, y); left -= ln.length + 1; y += 30; }
+    y += 22;
   }
-  const done = C.chars >= INTRO[C.idx].length;
+  const done = C.chars >= C.lines[C.idx].text.length;
   g.font = `16px ${FONT}`; g.fillStyle = `rgba(230,220,203,${done ? 0.55 + Math.sin(t * 5) * 0.3 : 0.45})`;
   g.fillText(done ? '[Space] tiếp tục  ·  [Esc] bỏ qua tất cả' : '[Space] hiện nhanh  ·  [Esc] bỏ qua tất cả', VIEW_W / 2, VIEW_H - 22);
   drawCharacter(g, 'zero', VIEW_W / 2, VIEW_H - 50, 'idle', Math.floor(t * 6) % 4, 1, 0.95, 1, t);
@@ -1515,14 +1639,14 @@ function tick(dt) {
   if (Input.pressed('mute')) AudioSys.toggleMute();
   switch (G.scene) {
     case 'title':
-      if (Input.pressed('confirm') || (mouse.click && titleHit && titleHit.hot)) { G.scene = 'cutscene'; G.cut = { idx: 0, chars: 0, hold: 0 }; AudioSys.play('ui'); }
+      if (Input.pressed('confirm') || (mouse.click && titleHit && titleHit.hot)) { startIntro(); AudioSys.play('ui'); }
       break;
     case 'cutscene': {
-      const C = G.cut, line = INTRO[C.idx];
-      if (Input.pressed('pause')) { startLevel(LEVEL1); break; }
+      const C = G.cut, line = C.lines[C.idx].text;
+      if (Input.pressed('pause')) { C.done(); break; }
       if (C.chars < line.length) { const c0 = Math.floor(C.chars / 2); C.chars += dt * 38; if (Math.floor(C.chars / 2) !== c0) AudioSys.play('type'); if (Input.pressed('skip') || Input.pressed('confirm')) C.chars = line.length; }
       else { C.hold += dt;
-        if (Input.pressed('skip') || Input.pressed('confirm') || C.hold > 5) { AudioSys.play('ui'); C.idx++; C.chars = 0; C.hold = 0; if (C.idx >= INTRO.length) startLevel(LEVEL1); } }
+        if (Input.pressed('skip') || Input.pressed('confirm') || C.hold > 5) { AudioSys.play('ui'); C.idx++; C.chars = 0; C.hold = 0; if (C.idx >= C.lines.length) C.done(); } }
       break;
     }
     case 'play': updatePlay(dt); AudioSys.recording(!!G.rec && !G.paused); break;
