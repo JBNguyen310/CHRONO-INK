@@ -6,6 +6,7 @@
 <title>CHRONO INK — Mực Thời Gian</title>
 <meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard. You guide Zero, a living ink drop, across a cream sketchbook page and press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down a seesaw and serves as a platform. Page I has an elevator, a spike pit seesaw and a double-gated exit; a puzzle platformer in the vein of time-clone games.">
 <style>
+/*__FONTS__*/
   html,body{margin:0;height:100%;background:#1C1C1C;overflow:hidden;}
   canvas{display:block;position:absolute;left:0;top:0;outline:none;touch-action:none;
          -webkit-user-select:none;user-select:none;cursor:default;}
@@ -31,7 +32,10 @@ const ASSET_SRC = {
  * ------------------------------------------------------------------ */
 const VIEW_W = 960, VIEW_H = 540;
 const COL = { paper:'#F4EFE6', ink:'#1C1C1C', red:'#E63946', teal:'#00A896', ghost:'#6C757D' };
-const FONT = '"Georgia","Times New Roman","Noto Serif",serif';
+// gloomy grade: aged, smoke-stained parchment instead of fresh cream
+const GLOOM = { page:'#9d9482', pageDark:'#5d564b', parchment:'rgba(203,192,173,.96)', text:'#e6dccb', dark:'rgba(9,7,6,', ambient:0.52 };
+const FONT = '"EB Garamond","Garamond","Georgia","Times New Roman",serif';          // old English book face
+const FONT_T = '"Grenze Gotisch","EB Garamond","Old English Text MT","Georgia",serif'; // blackletter titles
 const DT = 1 / 120;                 // fixed simulation step
 const PHYS = {
   G: 2200,          // gravity px/s²
@@ -87,7 +91,7 @@ const KEYMAP = {
   KeyA:'left', ArrowLeft:'left', KeyD:'right', ArrowRight:'right',
   KeyW:'jump', ArrowUp:'jump', Space:'jump',
   KeyR:'rec', Backspace:'respawn', Enter:'confirm', NumpadEnter:'confirm',
-  Escape:'pause', Backquote:'debug'
+  Escape:'pause', Backquote:'debug', KeyM:'mute'
 };
 const heldCodes = new Set();
 const virtualHeld = new Set();     // used by the test API
@@ -203,6 +207,15 @@ function desaturate(c, bright) {
   return o;
 }
 
+/* darken + desaturate a canvas in place (stone & props sit in the gloom) */
+function grade(c, bright = 0.78, sat = 0.6) {
+  const g = c.getContext('2d');
+  try { const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) { const l = d[i] * 0.3 + d[i+1] * 0.59 + d[i+2] * 0.11;
+      d[i] = (l + (d[i] - l) * sat) * bright; d[i+1] = (l + (d[i+1] - l) * sat) * bright; d[i+2] = (l + (d[i+2] - l) * sat) * bright * 0.97; }
+    g.putImageData(id, 0, 0); } catch (e) { /* ignore */ }
+  return c;
+}
 /* ART holds everything drawable; built either from sprites or vectors */
 const ART = { mode: 'loading', sprites: null, props: null, tiles: null };
 
@@ -245,6 +258,8 @@ function buildSpriteArt(sheets) {
     crop(T, 810, 118, 148, 92, cell, cell), crop(T, 70, 150, 120, 60, cell, cell)
   ];
   ART.tiles = { tops, corner, cornerR, bodies };
+  for (const c of [...tops, corner, cornerR, ...bodies]) grade(c, 0.66, 0.45);
+  for (const k of ['doorClosed', 'btnUp', 'leverOff', 'lanternOff']) grade(ART.props[k].c, 0.82, 0.7);
 }
 
 /* ---------- vector fallback art (crisp, no image access needed) ---------- */
@@ -402,19 +417,70 @@ function drawProp(g, p, cx, baseY, extraSink = 0) {
 let paperPattern = null, vignette = null;
 function buildPaper() {
   const c = mkCanvas(512, 512), g = c.getContext('2d');
-  g.fillStyle = COL.paper; g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 2600; i++) {
-    const x = hash2(i, 1) * 512, y = hash2(i, 2) * 512, a = hash2(i, 3) * 0.06;
-    g.fillStyle = `rgba(90,70,40,${a})`; g.fillRect(x, y, 1 + hash2(i, 4) * 1.5, 1);
+  g.fillStyle = GLOOM.page; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 14; i++) {                // water / smoke stains
+    const x = hash2(i, 31) * 512, y = hash2(i, 32) * 512, r = 30 + hash2(i, 33) * 110;
+    const gr = g.createRadialGradient(x, y, r * 0.2, x, y, r);
+    gr.addColorStop(0, `rgba(50,40,30,${0.05 + hash2(i, 34) * 0.08})`); gr.addColorStop(0.85, 'rgba(50,40,30,.03)'); gr.addColorStop(1, 'rgba(50,40,30,0)');
+    for (const [ox, oy] of [[0, 0], [512, 0], [-512, 0], [0, 512], [0, -512]]) { g.save(); g.translate(ox, oy); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.restore(); }
   }
-  g.strokeStyle = 'rgba(120,95,60,.05)'; g.lineWidth = 1;
-  for (let i = 0; i < 60; i++) { const x = hash2(i, 5) * 512, y = hash2(i, 6) * 512;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20 + hash2(i, 7) * 30, y + (hash2(i, 8) - .5) * 8); g.stroke(); }
+  for (let i = 0; i < 4200; i++) {
+    const x = hash2(i, 1) * 512, y = hash2(i, 2) * 512, a = hash2(i, 3) * 0.12;
+    g.fillStyle = hash2(i, 9) > 0.8 ? `rgba(230,220,200,${a * 0.6})` : `rgba(40,30,20,${a})`; g.fillRect(x, y, 1 + hash2(i, 4) * 1.5, 1);
+  }
+  g.strokeStyle = 'rgba(40,30,20,.08)'; g.lineWidth = 1;
+  for (let i = 0; i < 90; i++) { const x = hash2(i, 5) * 512, y = hash2(i, 6) * 512;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20 + hash2(i, 7) * 40, y + (hash2(i, 8) - .5) * 10); g.stroke(); }
   paperPattern = ctx.createPattern(c, 'repeat');
   vignette = mkCanvas(VIEW_W, VIEW_H); const vg = vignette.getContext('2d');
-  const gr = vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.35, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.68);
-  gr.addColorStop(0, 'rgba(60,40,20,0)'); gr.addColorStop(1, 'rgba(60,40,20,.28)');
+  const gr = vg.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.22, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.66);
+  gr.addColorStop(0, 'rgba(10,7,5,0)'); gr.addColorStop(0.7, 'rgba(10,7,5,.38)'); gr.addColorStop(1, 'rgba(6,4,3,.82)');
   vg.fillStyle = gr; vg.fillRect(0, 0, VIEW_W, VIEW_H);
+  for (let i = 0; i < 70; i++) { motes.push({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, z: 0.3 + Math.random() * 0.9, s: 0.6 + Math.random() * 1.8, ph: Math.random() * 6 }); }
+}
+/* ---------- atmosphere: drifting ash, fog, darkness with light sources ---------- */
+const motes = [];
+function drawMotes(g, camX, camY, t) {
+  g.save();
+  for (const m of motes) {
+    const x = ((m.x - camX * m.z * 0.5 + Math.sin(t * 0.6 + m.ph) * 14) % VIEW_W + VIEW_W) % VIEW_W;
+    const y = ((m.y - camY * m.z * 0.5 - t * 9 * m.z) % VIEW_H + VIEW_H) % VIEW_H;
+    g.fillStyle = m.z > 0.9 ? 'rgba(20,16,12,.55)' : 'rgba(210,200,180,.22)';
+    g.beginPath(); g.arc(x, y, m.s * m.z, 0, 7); g.fill();
+  }
+  g.restore();
+}
+function drawFog(g, camX, camY, t, alpha = 1) {
+  g.save();
+  for (let i = 0; i < 6; i++) {
+    const w = 520 + i * 60, x = ((i * 397 - camX * (0.15 + i * 0.05) + t * (6 + i * 2)) % (VIEW_W + w) + (VIEW_W + w)) % (VIEW_W + w) - w / 2;
+    const y = 120 + i * 70 - camY * 0.08 + Math.sin(t * 0.2 + i) * 12;
+    const gr = g.createRadialGradient(x, y, 10, x, y, w / 2);
+    gr.addColorStop(0, `rgba(30,26,22,${0.10 * alpha})`); gr.addColorStop(1, 'rgba(30,26,22,0)');
+    g.fillStyle = gr; g.fillRect(x - w / 2, y - w / 2, w, w);
+  }
+  g.restore();
+}
+let lightCv = null, lightG = null;
+function drawLighting(g, camX, camY, lights, ambient = GLOOM.ambient) {
+  if (!lightCv) { lightCv = mkCanvas(VIEW_W / 2, VIEW_H / 2); lightG = lightCv.getContext('2d'); }
+  const L = lightG;
+  L.globalCompositeOperation = 'source-over'; L.clearRect(0, 0, lightCv.width, lightCv.height);
+  L.fillStyle = GLOOM.dark + ambient + ')'; L.fillRect(0, 0, lightCv.width, lightCv.height);
+  L.globalCompositeOperation = 'destination-out';
+  for (const [x, y, r, a] of lights) {
+    const lx = (x - camX) / 2, ly = (y - camY) / 2, lr = r / 2;
+    if (lx < -lr || ly < -lr || lx > lightCv.width + lr || ly > lightCv.height + lr) continue;
+    const gr = L.createRadialGradient(lx, ly, 0, lx, ly, lr);
+    gr.addColorStop(0, `rgba(0,0,0,${a})`); gr.addColorStop(0.5, `rgba(0,0,0,${a * 0.55})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    L.fillStyle = gr; L.beginPath(); L.arc(lx, ly, lr, 0, 7); L.fill();
+  }
+  g.drawImage(lightCv, 0, 0, VIEW_W, VIEW_H);
+}
+function tealGlow(g, x, y, r, a) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, `rgba(0,168,150,${a})`); gr.addColorStop(1, 'rgba(0,168,150,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
 }
 function drawPaper(g, px, py) {
   g.save(); g.translate(-(px % 512), -(py % 512));
@@ -427,10 +493,11 @@ function drawPaper(g, px, py) {
  *  Jump apex ≈131px. Key heights (y = top surface):
  *   ground 1040 · tier-2 680 (360 up, needs elevator) · ledge 520
  *   seesaw right end high 615 → ledge 520 = 95 (ok) ; tier-2 → ledge 160 (impossible)
- *   zone-3 steps 1040→960→880→800 (80 each)
+ *   zone-3 steps 1040→960→880→800 (80 each); S2 & lever ledge float,
+ *   so the corridor before the gates always connects back to B / S1
  * ------------------------------------------------------------------ */
 const LEVEL1 = {
-  id: 1, page: 'TRANG I', title: 'ĐƯỜNG CONG KÝ ỨC', W: 2600, H: 1200,
+  id: 1, page: 'Trang I', title: 'Đường Cong Ký Ức', W: 2600, H: 1200,
   start: { x: 110, y: 1040 },
   solids: [
     [0, 0, 40, 1200], [2560, 0, 40, 1200],     // world borders
@@ -439,15 +506,18 @@ const LEVEL1 = {
     [1440, 880, 400, 320],                     // spike pit floor
     [1840, 520, 160, 680],                     // ledge (checkpoint 2)
     [2000, 1040, 560, 160],                    // zone 3 lower floor
-    [2120, 960, 80, 80], [2200, 880, 80, 160], // steps
-    [2280, 800, 80, 240],                      // lever column (C)
+    [2080, 960, 80, 80],                       // step S1 (climbable from both sides)
+    //   gap x 2160–2200 is open to the sky: from the corridor you can always
+    //   walk back under S2 / C, jump up in the gap onto S1 and climb again
+    [2200, 880, 80, 40],                       // floating step S2 (walk underneath)
+    [2280, 800, 80, 40],                       // floating lever ledge (C) — no trap below
     [2400, 0, 160, 880]                        // rock mass above the exit corridor
   ],
   hazards: [[1440, 852, 400, 28]],
   spikeArt: [1440, 880, 400],                 // x, floorY, width
   elevator: { x: 860, w: 120, top: 680, bottom: 1040, speed: 180, button: 'A' },
   seesaw: { px: 1640, py: 670, half: 160, maxDeg: 20, speedDeg: 80 },
-  buttons: [{ id: 'A', x: 520, y: 1040 }, { id: 'B', x: 2060, y: 1040 }],
+  buttons: [{ id: 'A', x: 520, y: 1040 }, { id: 'B', x: 2035, y: 1040 }],
   levers: [{ id: 'C', x: 2322, y: 800 }],
   gates: [
     { id: 'G1', x: 2420, top: 880, bottom: 1040, cond: 'button:B' },
@@ -457,10 +527,10 @@ const LEVEL1 = {
   checkpoints: [{ x: 1090, y: 680 }, { x: 1950, y: 520 }],
   wires: [
     { cond: 'button:A', pts: [[520, 1062], [920, 1062]] },
-    { cond: 'button:B', pts: [[2060, 1062], [2430, 1062]] },
-    { cond: 'lever:C', pts: [[2322, 822], [2322, 860], [2472, 860]] }
+    { cond: 'button:B', pts: [[2035, 1062], [2430, 1062]] },
+    { cond: 'lever:C', pts: [[2322, 822], [2400, 822], [2400, 860], [2472, 860]] }
   ],
-  labels: [['A', 520, 1004], ['B', 2060, 1004], ['C', 2322, 742]],
+  labels: [['A', 520, 1004], ['B', 2035, 1004], ['C', 2322, 742]],
   triggers: [
     { once: true, rect: [40, 900, 300, 140], speaker: 'Giọng nói từ lề giấy',
       text: 'Trang I — Đường Cong Ký Ức. Nút A phía trước điều khiển chiếc thang máy treo bên vách đá.' },
@@ -472,6 +542,144 @@ const LEVEL1 = {
       text: 'Hai lớp song sắt: Nút B cần có ai đó đứng giữ, còn Cần gạt C chỉ cần gạt một lần. Ngươi chỉ có một thân xác...' }
   ]
 };
+
+/* ------------------------------------------------------------------ *
+ * 6b. AUDIO — procedural gloomy score + SFX (WebAudio, no files)
+ *   D-minor drone · slow pad chords Dm–B♭–Gm–A · sparse music-box
+ *   melody with echo · clock ticks (frantic while recording)
+ * ------------------------------------------------------------------ */
+const AudioSys = (() => {
+  let ac = null, master, music, sfx, delayIn, droneGain, timer = null;
+  let nextChord = 0, chordIdx = 0, nextNote = 0, nextTick = 0, lastNote = 74;
+  const S = { muted: false, mode: 'title', recording: false };
+  try { S.muted = localStorage.getItem('chronoInkMuted') === '1'; } catch (e) { /* no storage */ }
+  const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+  const CHORDS = [[50, 53, 57, 62], [46, 50, 53, 58], [43, 46, 50, 55], [45, 49, 52, 57]]; // Dm Bb Gm A
+  const SCALE = [62, 64, 65, 67, 69, 70, 73, 74, 76, 77, 81];                             // D harmonic minor
+  function impulse(dur, decay) {
+    const len = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay); }
+    return b;
+  }
+  let noiseBuf = null;
+  function init() {
+    if (ac) return true;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+    try { ac = new AC(); } catch (e) { return false; }
+    master = ac.createGain(); master.gain.value = S.muted ? 0 : 0.85;
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4;
+    master.connect(comp); comp.connect(ac.destination);
+    const verb = ac.createConvolver(); verb.buffer = impulse(3.6, 2.6);
+    const verbOut = ac.createGain(); verbOut.gain.value = 0.55; verb.connect(verbOut); verbOut.connect(master);
+    music = ac.createGain(); music.gain.value = 0.5; music.connect(master);
+    const ms = ac.createGain(); ms.gain.value = 0.85; music.connect(ms); ms.connect(verb);
+    sfx = ac.createGain(); sfx.gain.value = 0.6; sfx.connect(master);
+    const ss = ac.createGain(); ss.gain.value = 0.25; sfx.connect(ss); ss.connect(verb);
+    // echo for the music box
+    delayIn = ac.createGain(); const dl = ac.createDelay(1.5); dl.delayTime.value = 0.48;
+    const fb = ac.createGain(); fb.gain.value = 0.42; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600;
+    delayIn.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(music);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    // drone
+    droneGain = ac.createGain(); droneGain.gain.value = 0;
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300; f.Q.value = 3;
+    const lfo = ac.createOscillator(); lfo.frequency.value = 0.06; const lg = ac.createGain(); lg.gain.value = 150; lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+    for (const [n, det, type, v] of [[38, -7, 'sawtooth', 0.16], [38, 6, 'sawtooth', 0.16], [45, 3, 'triangle', 0.14], [26, 0, 'sine', 0.55]]) {
+      const o = ac.createOscillator(); o.type = type; o.frequency.value = midi(n); o.detune.value = det;
+      const g = ac.createGain(); g.gain.value = v; o.connect(g); g.connect(f); o.start();
+    }
+    f.connect(droneGain); droneGain.connect(music);
+    droneGain.gain.setTargetAtTime(0.32, ac.currentTime, 2.5);
+    const t = ac.currentTime; nextChord = t + 0.3; nextNote = t + 2.5; nextTick = t + 1;
+    timer = setInterval(schedule, 100);
+    return true;
+  }
+  function env(g, t, a, peak, d) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
+  function pad(notes, t, dur) {
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700; f.Q.value = 0.7;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 2.8);
+    g.gain.setValueAtTime(0.06, t + dur - 3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 1.5);
+    f.connect(g); g.connect(music);
+    for (const n of notes) for (const det of [-9, 8]) {
+      const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = midi(n); o.detune.value = det;
+      o.connect(f); o.start(t); o.stop(t + dur + 1.6);
+    }
+  }
+  function bell(n, t, v = 0.09) {
+    const g = ac.createGain(); env(g, t, 0.005, v, 2.2); g.connect(music); g.connect(delayIn);
+    for (const [mul, amp] of [[1, 1], [2.01, 0.35], [3.98, 0.12]]) {
+      const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = midi(n) * mul;
+      const og = ac.createGain(); og.gain.value = amp; o.connect(og); og.connect(g); o.start(t); o.stop(t + 2.4);
+    }
+  }
+  function noise(t, dur, type, freq, v, freqTo, dest) {
+    const src = ac.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = 1.2;
+    if (freqTo) f.frequency.exponentialRampToValueAtTime(freqTo, t + dur);
+    const g = ac.createGain(); env(g, t, Math.min(0.01, dur / 4), v, dur);
+    src.connect(f); f.connect(g); g.connect(dest || sfx); src.start(t); src.stop(t + dur + 0.05);
+  }
+  function tone(t, f0, f1, dur, type, v) {
+    const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ac.createGain(); env(g, t, 0.006, v, dur); o.connect(g); g.connect(sfx); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function schedule() {
+    if (!ac || ac.state !== 'running') return;
+    const t = ac.currentTime, ahead = t + 0.35;
+    if (nextChord < t - 1) nextChord = t + 0.1; if (nextNote < t - 1) nextNote = t + 0.5; if (nextTick < t - 1) nextTick = t + 0.1;
+    while (nextChord < ahead) { pad(CHORDS[chordIdx % 4], nextChord, 8.5); chordIdx++; nextChord += 8; }
+    while (nextNote < ahead) {
+      if (S.mode !== 'complete' && Math.random() < (S.mode === 'title' ? 0.55 : 0.7)) {
+        const chord = CHORDS[(chordIdx + 3) % 4];
+        let n = Math.random() < 0.55 ? chord[Math.floor(Math.random() * 4)] + 24 : SCALE[Math.floor(Math.random() * SCALE.length)] + 12;
+        while (n > 88) n -= 12; while (n < 70) n += 12;
+        if (Math.abs(n - lastNote) > 9) n = lastNote + Math.sign(n - lastNote) * 5;
+        lastNote = n; bell(n, nextNote, 0.05 + Math.random() * 0.04);
+      }
+      nextNote += S.mode === 'title' ? 1.6 + Math.random() * 2.2 : 1.1 + Math.random() * 1.9;
+    }
+    while (nextTick < ahead) {
+      if (S.mode === 'play') {
+        const fast = S.recording;
+        noise(nextTick, 0.025, 'bandpass', fast ? (Math.floor(nextTick * 4) % 2 ? 2600 : 3400) : 3000, fast ? 0.09 : 0.035, 0, music);
+      }
+      nextTick += S.recording ? 0.25 : 1.0;
+    }
+  }
+  const api = {
+    get muted() { return S.muted; },
+    unlock() { if (!init()) return; if (ac.state === 'suspended') ac.resume().catch(() => {}); },
+    toggleMute() { S.muted = !S.muted; try { localStorage.setItem('chronoInkMuted', S.muted ? '1' : '0'); } catch (e) { /* ignore */ }
+      if (ac) master.gain.setTargetAtTime(S.muted ? 0 : 0.85, ac.currentTime, 0.1); },
+    mode(m) { S.mode = m; if (ac && m === 'complete') { const t = ac.currentTime + 0.05; [62, 65, 69, 74, 77].forEach((n, i) => bell(n + 12, t + i * 0.22, 0.09)); } },
+    recording(on) { S.recording = on; },
+    play(name) {
+      if (!ac || ac.state !== 'running' || S.muted) return;
+      const t = ac.currentTime + 0.005;
+      switch (name) {
+        case 'jump': tone(t, 260, 420, 0.12, 'triangle', 0.05); noise(t, 0.08, 'highpass', 2500, 0.03); break;
+        case 'land': noise(t, 0.1, 'lowpass', 380, 0.16); break;
+        case 'step': noise(t, 0.03, 'bandpass', 900 + Math.random() * 300, 0.025); break;
+        case 'recStart': bell(81, t, 0.08); tone(t, 220, 880, 0.35, 'sine', 0.05); noise(t, 0.4, 'bandpass', 500, 0.05, 3500); break;
+        case 'rewind': noise(t, 0.45, 'bandpass', 4000, 0.12, 180); tone(t, 900, 90, 0.45, 'sawtooth', 0.035); bell(69, t + 0.3, 0.07); break;
+        case 'dissolve': noise(t, 0.6, 'highpass', 3000, 0.03, 6000); break;
+        case 'button': tone(t, 180, 120, 0.08, 'square', 0.03); noise(t, 0.04, 'bandpass', 1800, 0.06); break;
+        case 'buttonUp': tone(t, 140, 200, 0.06, 'square', 0.02); break;
+        case 'lever': noise(t, 0.12, 'bandpass', 700, 0.14); tone(t, 140, 70, 0.25, 'sawtooth', 0.05); bell(74, t + 0.1, 0.06); break;
+        case 'gate': noise(t, 0.7, 'lowpass', 160, 0.2, 90); tone(t, 55, 45, 0.7, 'sawtooth', 0.04); break;
+        case 'checkpoint': [62, 69, 74, 78].forEach((n, i) => bell(n + 12, t + i * 0.14, 0.07)); break;
+        case 'death': noise(t, 0.5, 'lowpass', 900, 0.25, 120); tone(t, 160, 40, 0.6, 'sine', 0.12); break;
+        case 'respawn': tone(t, 120, 300, 0.5, 'sine', 0.06); noise(t, 0.5, 'bandpass', 300, 0.04, 1500); break;
+        case 'type': noise(t, 0.018, 'highpass', 3500 + Math.random() * 1500, 0.02); break;
+        case 'ui': bell(74, t, 0.07); break;
+      }
+    }
+  };
+  return api;
+})();
+window.addEventListener('keydown', () => AudioSys.unlock(), true);
+window.addEventListener('pointerdown', () => AudioSys.unlock(), true);
 
 /* ------------------------------------------------------------------ *
  * 7. GAME STATE
@@ -543,9 +751,9 @@ function startLevel(L) {
   G.level = buildWorld(L); G.player = newPlayer(L.start.x, L.start.y);
   G.respawn = { x: L.start.x, y: L.start.y };
   G.ghosts = []; G.rec = null; G.particles = []; G.floaters = []; G.dialog = null; G.rewindFx = null;
-  G.stats = { time: 0, ghosts: 0, deaths: 0 }; G.complete = null; G.paused = false;
+  G.stats = { time: 0, ghosts: 0, deaths: 0 }; G.complete = null; G.paused = false; G.stuck = null;
   const p = G.player; G.cam.x = clamp(p.x - VIEW_W / 2, 0, L.W - VIEW_W); G.cam.y = clamp(p.y - VIEW_H / 2, 0, L.H - VIEW_H);
-  G.scene = 'play';
+  G.scene = 'play'; AudioSys.mode('play');
 }
 
 /* ------------------------------------------------------------------ *
@@ -582,12 +790,13 @@ const ANIM_CODE = { idle: 0, run: 1, jump: 2, fall: 3 };
 const ANIM_NAME = ['idle', 'run', 'jump', 'fall'];
 function startRecording() {
   const p = G.player;
-  G.rec = { t: 0, frames: [], start: { x: p.x, y: p.y, facing: p.facing } };
+  G.rec = { t: 0, frames: [], start: { x: p.x, y: p.y, facing: p.facing } }; AudioSys.play('recStart');
   burst(p.x + p.w / 2, p.y + p.h / 2, 14, COL.teal, 140, 0.5);
 }
 function finishRecording() {
   const p = G.player, R = G.rec; G.rec = null;
   if (!R || R.frames.length < 10) return;
+  AudioSys.play('rewind');
   // spawn ghost
   const gh = { frames: R.frames, i: 0, x: R.start.x, y: R.start.y, w: BODY_W, h: BODY_H, dx: 0, dy: 0,
     active: true, fade: 0.45, facing: R.start.facing, anim: 'idle', frame: 0, kind: 'ghost', tag: null,
@@ -613,7 +822,7 @@ function updateGhosts(dt) {
     const px = gh.x, py = gh.y;
     if (gh.active) {
       gh.i++;
-      if (gh.i >= gh.frames.length) { gh.active = false; gh.tag = null; dissolve(gh); }
+      if (gh.i >= gh.frames.length) { gh.active = false; gh.tag = null; dissolve(gh); AudioSys.play('dissolve'); }
       else {
         const f = gh.frames[gh.i];
         gh.x = f[0]; gh.y = f[1]; gh.facing = f[2]; gh.anim = ANIM_NAME[f[3]]; gh.frame = f[4]; gh.tag = f[5];
@@ -658,14 +867,14 @@ function killPlayer(manual) {
   const p = G.player; if (p.dead) return;
   if (G.rec) G.rec = null;
   p.dead = true; p.deadT = 0; p.vx = 0; p.vy = 0;
-  if (!manual) { G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, 10, COL.red); }
+  if (!manual) { AudioSys.play('death'); G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, 10, COL.red); }
   else p.deadT = 0.5;
 }
 function respawnPlayer() {
   const p = G.player, r = G.respawn;
   for (const gh of G.ghosts) if (gh.active) dissolve(gh);
   G.ghosts = []; G.rec = null;
-  Object.assign(p, newPlayer(r.x, r.y)); p.smearT = 0.2;
+  Object.assign(p, newPlayer(r.x, r.y)); p.smearT = 0.2; AudioSys.play('respawn');
   burst(r.x, r.y - 20, 18, COL.teal, 120, 0.6);
 }
 
@@ -674,7 +883,7 @@ function updatePlay(dt) {
   if (Input.pressed('pause')) { G.paused = !G.paused; }
   if (G.paused) { if (Input.pressed('confirm')) G.paused = false; return; }
   if (G.complete) { G.complete.t += dt; updateParticles(dt);
-    if (G.complete.t > 0.6 && (Input.pressed('confirm') || mouse.click)) { G.scene = 'next'; G.menuT = 0; }
+    if (G.complete.t > 0.6 && (Input.pressed('confirm') || mouse.click)) { G.scene = 'next'; G.menuT = 0; AudioSys.mode('title'); }
     return; }
   G.t += dt; G.stats.time += dt;
 
@@ -696,20 +905,21 @@ function updatePlay(dt) {
   for (const b of W.buttons) {
     const was = b.pressed;
     b.pressed = bodies.some(o => o.x + o.w > b.x - 22 && o.x < b.x + 22 && o.y + o.h >= b.y - 8 && o.y + o.h <= b.y + 6);
-    if (b.pressed && !was) { splash(b.x, b.y, 5, COL.teal); }
+    if (b.pressed && !was) { splash(b.x, b.y, 5, COL.teal); AudioSys.play('button'); }
+    if (!b.pressed && was) AudioSys.play('buttonUp');
     b.pressT = b.pressed ? Math.min(1, b.pressT + dt * 8) : Math.max(0, b.pressT - dt * 8);
   }
   // levers (pulled once by touch)
   for (const l of W.levers) {
     if (!l.on && bodies.some(o => o.x + o.w > l.x - 18 && o.x < l.x + 18 && o.y < l.y && o.y + o.h > l.y - 40)) {
-      l.on = true; burst(l.x, l.y - 20, 20, COL.teal, 150, 0.6); floater(l.x, l.y - 60, 'Cần gạt C đã mở!');
+      l.on = true; AudioSys.play('lever'); burst(l.x, l.y - 20, 20, COL.teal, 150, 0.6); floater(l.x, l.y - 60, 'Cần gạt C đã mở!');
     }
     l.t += dt;
   }
   // gates
   for (const gt of W.gates) {
     const want = condTrue(W, gt.cond) ? 1 : 0;
-    if (want > gt.open) gt.open = Math.min(1, gt.open + dt * 4);
+    if (want > gt.open) { if (gt.open === 0) AudioSys.play('gate'); gt.open = Math.min(1, gt.open + dt * 4); }
     else if (want < gt.open) {
       const full = { x: gt.x, y: gt.top, w: gt.w, h: gt.bottom - gt.top };
       if (!(!p.dead && overlap(p, full))) gt.open = Math.max(0, gt.open - dt * 3);
@@ -755,7 +965,7 @@ function updatePlay(dt) {
     for (const c of W.checkpoints) {
       if (!c.active && Math.abs(p.x + p.w / 2 - c.x) < 34 && p.y + p.h > c.y - 80 && p.y < c.y) {
         for (const o of W.checkpoints) o.active = false;
-        c.active = true; G.respawn = { x: c.x, y: c.y };
+        c.active = true; G.respawn = { x: c.x, y: c.y }; AudioSys.play('checkpoint');
         burst(c.x + 10, c.y - 50, 26, COL.teal, 150, 0.8); floater(c.x, c.y - 90, '✦ Đèn Ký Ức đã thắp');
       }
     }
@@ -765,11 +975,15 @@ function updatePlay(dt) {
     }
     const d = W.door;
     if (d.open && Math.abs(p.x + p.w / 2 - d.x) < 22 && p.y + p.h > d.y - 60 && p.y + p.h <= d.y + 2) {
-      G.complete = { t: 0 }; burst(d.x, d.y - 40, 50, COL.teal, 220, 1.2);
+      G.complete = { t: 0 }; AudioSys.mode('complete'); burst(d.x, d.y - 40, 50, COL.teal, 220, 1.2);
       say('Giọng nói từ lề giấy', 'Ngươi đã vượt qua Trang I. Những cái bóng ở lại phía sau... chúng sẽ chờ.');
     }
   }
   for (const c of W.checkpoints) c.glow = approach(c.glow, c.active ? 1 : 0, dt * 2);
+  // stuck detector: no real progress for a while → remind about respawn
+  const st = G.stuck || (G.stuck = { x: p.x, y: p.y, t: 0 });
+  if (p.dead || Math.hypot(p.x - st.x, p.y - st.y) > 90) { st.x = p.x; st.y = p.y; st.t = Math.min(st.t, 0); }
+  else if (!G.rec) { st.t += dt; if (st.t > 14 && !G.dialog) { say('Giọng nói từ lề giấy', 'Lạc lối giữa những nét mực? Nhấn [Backspace] để hồi sinh tại Đèn Ký Ức gần nhất.'); st.t = -40; } }
 
   updateParticles(dt);
   updateCamera(dt);
@@ -795,7 +1009,7 @@ function updatePlayer(p, dt) {
   if (p.grounded) p.coyote = PHYS.COYOTE; else p.coyote -= dt;
   if (p.buf > 0 && p.coyote > 0) {
     p.vy = -PHYS.JUMP; p.buf = 0; p.coyote = 0; p.grounded = false; p.ground = null;
-    splash(p.x + p.w / 2, p.y + p.h, 5);
+    splash(p.x + p.w / 2, p.y + p.h, 5); AudioSys.play('jump');
   }
   if (!Input.held('jump') && p.vy < -PHYS.JUMP * PHYS.CUT) p.vy = -PHYS.JUMP * PHYS.CUT;
   p.vy = Math.min(p.vy + PHYS.G * dt, PHYS.MAXFALL);
@@ -822,14 +1036,14 @@ function updatePlayer(p, dt) {
     }
     if (best) { p.y = bestS - p.h; p.vy = 0; p.grounded = true; p.ground = best; }
   }
-  if (p.grounded && !wasGrounded && vyPre > 300) splash(p.x + p.w / 2, p.y + p.h, 6);
+  if (p.grounded && !wasGrounded && vyPre > 300) { splash(p.x + p.w / 2, p.y + p.h, 6); AudioSys.play('land'); }
 
   // animation
   const prev = p.anim;
   p.anim = !p.grounded ? (p.vy < 0 ? 'jump' : 'fall') : Math.abs(p.vx) > 25 ? 'run' : 'idle';
   if (p.anim !== prev) p.animT = 0; else p.animT += dt;
   p.frame = p.anim === 'idle' ? Math.floor(p.animT * 6) % 4 : p.anim === 'run' ? Math.floor(p.animT * 12) % 4 : 0;
-  if (p.anim === 'run' && p.grounded) { p.runDust -= dt; if (p.runDust <= 0) { p.runDust = 0.12; addParticle(p.x + p.w / 2 - p.facing * 8, p.y + p.h - 2, -p.facing * 40, -40, 0.35, 1.8, COL.ink, 500); } }
+  if (p.anim === 'run' && p.grounded) { p.runDust -= dt; if (p.runDust <= 0) { p.runDust = 0.12; if ((p.stepN = (p.stepN || 0) + 1) % 2) AudioSys.play('step'); addParticle(p.x + p.w / 2 - p.facing * 8, p.y + p.h - 2, -p.facing * 40, -40, 0.35, 1.8, COL.ink, 500); } }
   if (p.smearT > 0) p.smearT -= dt;
 }
 
@@ -838,7 +1052,7 @@ function updateParticles(dt) {
   G.particles = G.particles.filter(q => q.life > 0);
   for (const f of G.floaters) f.t += dt;
   G.floaters = G.floaters.filter(f => f.t < 2.2);
-  if (G.dialog) { const d = G.dialog; if (d.chars < d.text.length) d.chars += dt * 48; else { d.hold += dt; if (d.hold > 4.5) G.dialog = null; } }
+  if (G.dialog) { const d = G.dialog; if (d.chars < d.text.length) { const c0 = Math.floor(d.chars / 3); d.chars += dt * 48; if (Math.floor(d.chars / 3) !== c0) AudioSys.play('type'); } else { d.hold += dt; if (d.hold > 4.5) G.dialog = null; } }
 }
 
 function updateCamera(dt) {
@@ -858,6 +1072,7 @@ function renderPlay(g) {
   const camX = Math.round(G.cam.x * viewScale) / viewScale, camY = Math.round(G.cam.y * viewScale) / viewScale;
   drawPaper(g, camX * 0.6, camY * 0.6);
   drawBackdrop(g, camX, camY);
+  drawFog(g, camX, camY, G.t);
   g.save(); g.translate(-camX, -camY);
 
   // pit pillar & elevator gantry (behind terrain)
@@ -893,7 +1108,7 @@ function renderPlay(g) {
   }
 
   // labels A / B / C
-  g.font = `bold 18px ${FONT}`; g.textAlign = 'center';
+  g.font = `bold 18px ${FONT_T}`; g.textAlign = 'center';
   for (const [t, x, y] of L.labels) { g.fillStyle = COL.ink; g.fillText(t, x, y); g.beginPath(); g.strokeStyle = COL.ink; g.lineWidth = 1.5; g.arc(x, y - 6, 13, 0, 7); g.stroke(); }
 
   // levers, checkpoints, door, gates
@@ -953,25 +1168,47 @@ function renderPlay(g) {
     g.lineWidth = 4; g.strokeStyle = 'rgba(28,28,28,.25)'; g.beginPath(); g.arc(cx, cy, 13, 0, 7); g.stroke();
     g.strokeStyle = COL.teal; g.shadowColor = COL.teal; g.shadowBlur = 10;
     g.beginPath(); g.arc(cx, cy, 13, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * rem); g.stroke(); g.shadowBlur = 0;
-    g.fillStyle = COL.ink; g.font = `bold 10px ${FONT}`; g.textAlign = 'center'; g.fillText((REC_MAX - G.rec.t).toFixed(1), cx, cy + 4);
+    g.fillStyle = COL.ink; g.font = `bold 12px ${FONT}`; g.textAlign = 'center'; g.fillText((REC_MAX - G.rec.t).toFixed(1), cx, cy + 4);
   }
 
   // particles & floaters
   for (const q of G.particles) { g.globalAlpha = clamp(q.life / q.max, 0, 1); g.fillStyle = q.color; g.beginPath(); g.arc(q.x, q.y, q.size, 0, 7); g.fill(); }
   g.globalAlpha = 1;
-  g.font = `italic bold 16px ${FONT}`; g.textAlign = 'center';
+  g.font = `italic bold 18px ${FONT}`; g.textAlign = 'center';
   for (const f of G.floaters) { g.globalAlpha = clamp(2.2 - f.t, 0, 1); g.fillStyle = f.color; g.fillText(f.text, f.x, f.y - f.t * 18); }
   g.globalAlpha = 1;
 
   if (G.debug) drawDebug(g);
   g.restore();
 
+  // darkness with light sources (Zero's eyes, lanterns, exit, ghosts, buttons, spikes)
+  const fl = 1 + Math.sin(G.t * 7.3) * 0.03 + Math.sin(G.t * 13.1) * 0.02;
+  const lights = [];
+  if (!p.dead) lights.push([p.x + p.w / 2, p.y + 10, 230 * fl, 0.95]);
+  for (const gh of G.ghosts) lights.push([gh.x + gh.w / 2, gh.y + 12, 130, gh.active ? 0.6 : 0.3]);
+  for (const c of W.checkpoints) lights.push([c.x + 14, c.y - 40, c.active ? 300 * fl : 110, c.active ? 0.95 : 0.4]);
+  lights.push([W.door.x, W.door.y - 40, W.door.open ? 320 : 120, W.door.open ? 0.95 : 0.4]);
+  for (const b of W.buttons) lights.push([b.x, b.y - 6, b.pressed ? 150 : 80, b.pressed ? 0.8 : 0.45]);
+  for (const l of W.levers) lights.push([l.x, l.y - 20, l.on ? 160 : 80, l.on ? 0.8 : 0.4]);
+  for (let x = L.spikeArt[0] + 40; x < L.spikeArt[0] + L.spikeArt[2]; x += 80) lights.push([x, L.spikeArt[1] - 20, 110, 0.5]);
+  if (W.elevator.moving) lights.push([W.elevator.x + W.elevator.w / 2, W.elevator.y, 120, 0.5]);
+  if (G.rec) lights.push([G.rec.start.x + BODY_W / 2, G.rec.start.y + 20, 120, 0.5]);
+  drawLighting(g, camX, camY, lights);
+  g.save(); g.globalCompositeOperation = 'lighter';
+  for (const c of W.checkpoints) if (c.active) tealGlow(g, c.x + 14 - camX, c.y - 40 - camY, 120 * fl, 0.16);
+  if (W.door.open) tealGlow(g, W.door.x - camX, W.door.y - 45 - camY, 140, 0.18 + Math.sin(G.t * 3) * 0.04);
+  for (let x = L.spikeArt[0] + 40; x < L.spikeArt[0] + L.spikeArt[2]; x += 80) {
+    const gr = g.createRadialGradient(x - camX, L.spikeArt[1] - 15 - camY, 0, x - camX, L.spikeArt[1] - 15 - camY, 60);
+    gr.addColorStop(0, 'rgba(230,57,70,.12)'); gr.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = gr; g.fillRect(x - camX - 60, L.spikeArt[1] - 75 - camY, 120, 120); }
+  g.restore();
+  drawMotes(g, camX, camY, G.t);
+
   // screen-space overlays
   if (G.rec) { g.fillStyle = 'rgba(0,168,150,.06)'; g.fillRect(0, 0, VIEW_W, VIEW_H); }
   if (G.flash > 0) { g.fillStyle = `rgba(28,28,28,${G.flash * 0.5})`; g.fillRect(0, 0, VIEW_W, VIEW_H); }
   g.drawImage(vignette, 0, 0);
   drawHUD(g);
-  if (G.dialog) drawDialog(g, G.dialog);
+  if (G.dialog && !G.complete) drawDialog(g, G.dialog);
   if (G.paused) drawPause(g);
   if (G.complete) drawComplete(g);
 }
@@ -980,11 +1217,11 @@ function drawBackdrop(g, camX, camY) {
   // faint ruled lines + margin (sketchbook) with parallax
   g.save();
   const px = camX * 0.35, py = camY * 0.35;
-  g.strokeStyle = 'rgba(80,110,140,.09)'; g.lineWidth = 1;
+  g.strokeStyle = 'rgba(30,40,50,.12)'; g.lineWidth = 1;
   for (let y = -(py % 34); y < VIEW_H; y += 34) { g.beginPath(); g.moveTo(0, y); g.lineTo(VIEW_W, y); g.stroke(); }
-  const mx = 120 - px; if (mx > -10 && mx < VIEW_W) { g.strokeStyle = 'rgba(230,57,70,.18)'; g.beginPath(); g.moveTo(mx, 0); g.lineTo(mx, VIEW_H); g.stroke(); }
+  const mx = 120 - px; if (mx > -10 && mx < VIEW_W) { g.strokeStyle = 'rgba(120,20,28,.35)'; g.beginPath(); g.moveTo(mx, 0); g.lineTo(mx, VIEW_H); g.stroke(); }
   // faint clockwork sketches (time motif)
-  g.strokeStyle = 'rgba(28,28,28,.06)'; g.lineWidth = 2;
+  g.strokeStyle = 'rgba(20,16,12,.13)'; g.lineWidth = 2;
   const gears = [[500, 300, 120], [1300, 180, 90], [2000, 360, 140], [2600, 150, 80], [900, 520, 70]];
   for (const [x, y, r] of gears) {
     const cx = x - camX * 0.3, cy = y - camY * 0.3 + 40;
@@ -1093,7 +1330,7 @@ function drawDebug(g) {
 /* ------------------------------------------------------------------ *
  * 13. RENDER — UI
  * ------------------------------------------------------------------ */
-function inkBox(g, x, y, w, h, fill = 'rgba(244,239,230,.94)') {
+function inkBox(g, x, y, w, h, fill = GLOOM.parchment) {
   g.save(); g.fillStyle = fill; g.fillRect(x, y, w, h);
   g.strokeStyle = COL.ink; g.lineWidth = 2.5; g.lineJoin = 'round';
   g.beginPath(); g.moveTo(x - 2, y + 1); g.lineTo(x + w + 1, y - 1); g.lineTo(x + w - 1, y + h + 2); g.lineTo(x + 1, y + h); g.closePath(); g.stroke();
@@ -1103,64 +1340,68 @@ function inkBox(g, x, y, w, h, fill = 'rgba(244,239,230,.94)') {
 function drawHUD(g) {
   const L = G.level.L;
   g.save();
-  g.textAlign = 'left'; g.font = `bold 15px ${FONT}`;
+  g.textAlign = 'left'; g.font = `bold 17px ${FONT}`;
   const tw = g.measureText(`${L.page} — ${L.title}`).width;
   inkBox(g, 12, 12, tw + 28, 34);
   g.fillStyle = COL.ink; g.fillText(`${L.page} — ${L.title}`, 26, 34);
   // right panel
-  const x = VIEW_W - 240; inkBox(g, x, 12, 226, 52);
-  g.font = `bold 14px ${FONT}`; g.fillStyle = COL.ink; g.textAlign = 'left';
+  const x = VIEW_W - 250; inkBox(g, x, 12, 236, 74);
+  g.font = `bold 16px ${FONT}`; g.fillStyle = COL.ink; g.textAlign = 'left';
   if (G.rec) {
     const blink = Math.sin(G.t * 10) > 0; g.fillStyle = blink ? COL.red : '#8a2a32';
     g.beginPath(); g.arc(x + 18, 31, 6, 0, 7); g.fill();
     g.fillStyle = COL.ink; g.fillText(`ĐANG GHI  ${(REC_MAX - G.rec.t).toFixed(1)}s`, x + 32, 36);
     g.fillStyle = 'rgba(28,28,28,.2)'; g.fillRect(x + 14, 46, 198, 6);
     g.fillStyle = COL.teal; g.fillRect(x + 14, 46, 198 * (1 - G.rec.t / REC_MAX), 6);
+    g.font = `14px ${FONT}`; g.fillStyle = '#3b332a'; g.fillText('[R] tua lại ngay', x + 14, 74);
   } else {
     g.fillText('[R] Ghi Bóng Ma', x + 14, 34);
-    g.font = `13px ${FONT}`; g.fillStyle = '#4a4a4a';
-    g.fillText(`Bóng Ma: ${G.ghosts.filter(q => q.active).length}/${MAX_GHOSTS}   ·   Đã tạo: ${G.stats.ghosts}`, x + 14, 53);
+    g.font = `15px ${FONT}`; g.fillStyle = '#3b332a';
+    g.fillText(`Bóng Ma: ${G.ghosts.filter(q => q.active).length}/${MAX_GHOSTS}   ·   Đã tạo: ${G.stats.ghosts}`, x + 14, 54);
+    g.fillStyle = '#7a1f27'; g.fillText('[Backspace] Hồi sinh tại Đèn', x + 14, 74);
   }
+  g.textAlign = 'right'; g.font = `13px ${FONT}`; g.fillStyle = 'rgba(230,220,203,.7)';
+  g.fillText(AudioSys.muted ? '♪ tắt  [M]' : '♪ bật  [M]', VIEW_W - 16, 104);
   const ha = clamp(30 - G.stats.time, 0, 1);       // controls hint fades after 30 s
   if (ha > 0 && !G.dialog) {
-    g.globalAlpha = ha; g.font = `12px ${FONT}`; const hint = 'A/D di chuyển · W/Space nhảy · R Bóng Ma · Backspace hồi sinh · Esc tạm dừng';
-    const hw = g.measureText(hint).width; g.fillStyle = 'rgba(244,239,230,.88)'; g.fillRect(12, VIEW_H - 32, hw + 20, 22);
+    g.globalAlpha = ha; g.font = `14px ${FONT}`; const hint = 'A/D di chuyển · W/Space nhảy · R Bóng Ma · Backspace hồi sinh · Esc tạm dừng';
+    const hw = g.measureText(hint).width; g.fillStyle = 'rgba(203,192,173,.9)'; g.fillRect(12, VIEW_H - 32, hw + 20, 22);
     g.fillStyle = 'rgba(28,28,28,.75)'; g.textAlign = 'left'; g.fillText(hint, 22, VIEW_H - 16); g.globalAlpha = 1;
   }
-  if (ART.mode === 'vector') { g.font = `12px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 14); }
+  if (ART.mode === 'vector') { g.font = `14px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 14); }
   g.restore();
 }
 function drawDialog(g, d) {
   const w = 720, h = 92, x = (VIEW_W - w) / 2, y = VIEW_H - h - 34;
   inkBox(g, x, y, w, h);
   g.save(); g.textAlign = 'left';
-  g.fillStyle = COL.teal; g.font = `italic bold 14px ${FONT}`; g.fillText(d.speaker, x + 18, y + 24);
-  g.fillStyle = COL.ink; g.font = `16px ${FONT}`;
+  g.fillStyle = COL.teal; g.font = `italic bold 16px ${FONT}`; g.fillText(d.speaker, x + 18, y + 24);
+  g.fillStyle = COL.ink; g.font = `18px ${FONT}`;
   const lines = wrapText(g, d.text, w - 36); let left = Math.floor(d.chars);
   lines.forEach((ln, i) => { if (left <= 0) return; g.fillText(ln.slice(0, left), x + 18, y + 48 + i * 21); left -= ln.length + 1; });
   g.restore();
 }
 function drawPause(g) {
-  g.fillStyle = 'rgba(244,239,230,.82)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
-  g.save(); g.textAlign = 'center'; g.fillStyle = COL.ink; g.font = `bold 44px ${FONT}`; g.fillText('TẠM DỪNG', VIEW_W / 2, VIEW_H / 2 - 10);
-  g.font = `16px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục', VIEW_W / 2, VIEW_H / 2 + 26); g.restore();
+  g.fillStyle = 'rgba(9,7,6,.8)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
+  g.save(); g.textAlign = 'center'; g.fillStyle = GLOOM.text; g.font = `bold 44px ${FONT_T}`; g.fillText('Tạm Dừng', VIEW_W / 2, VIEW_H / 2 - 10);
+  g.font = `18px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục · [M] bật/tắt nhạc', VIEW_W / 2, VIEW_H / 2 + 26); g.restore();
 }
 function drawButton(g, x, y, w, h, label, hot) {
-  inkBox(g, x, y, w, h, hot ? 'rgba(0,168,150,.16)' : 'rgba(244,239,230,.96)');
-  g.save(); g.textAlign = 'center'; g.fillStyle = COL.ink; g.font = `bold 20px ${FONT}`;
+  inkBox(g, x, y, w, h, hot ? 'rgba(150,200,188,.96)' : GLOOM.parchment);
+  g.save(); g.textAlign = 'center'; g.fillStyle = COL.ink; g.font = `bold 21px ${FONT}`;
   g.fillText(label, x + w / 2, y + h / 2 + 7); g.restore();
   return mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
 }
 function drawComplete(g) {
   const C = G.complete, a = clamp(C.t / 0.6, 0, 1);
-  g.save(); g.globalAlpha = a; g.fillStyle = 'rgba(244,239,230,.9)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
+  g.save(); g.globalAlpha = a; g.fillStyle = 'rgba(9,7,6,.88)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.textAlign = 'center'; g.fillStyle = COL.teal; g.font = `italic 18px ${FONT}`; g.fillText('— trang bản thảo đã được lật —', VIEW_W / 2, 140);
-  g.fillStyle = COL.ink; g.font = `bold 46px ${FONT}`; g.fillText('TRANG I HOÀN THÀNH', VIEW_W / 2, 200);
-  g.font = `italic 20px ${FONT}`; g.fillText('Đường Cong Ký Ức', VIEW_W / 2, 232);
+  drawMixedTitle(g, [['Trang ', FONT_T, 700], ['I', FONT, 700], [' Hoàn Thành', FONT_T, 700]], VIEW_W / 2, 200, 54, GLOOM.text);
+  g.fillStyle = GLOOM.text; g.font = `italic 22px ${FONT}`; g.fillText('Đường Cong Ký Ức', VIEW_W / 2, 236);
   const s = G.stats, mm = Math.floor(s.time / 60), ss = Math.floor(s.time % 60).toString().padStart(2, '0');
-  g.font = `17px ${FONT}`; g.fillStyle = '#333';
+  g.font = `19px ${FONT}`; g.fillStyle = '#b8ad9a';
   g.fillText(`Thời gian: ${mm}:${ss}    ·    Bóng Ma đã bỏ lại: ${s.ghosts}    ·    Lần tan biến: ${s.deaths}`, VIEW_W / 2, 282);
-  const hot = drawButton(g, VIEW_W / 2 - 170, 320, 340, 56, 'SANG TRANG II  ▸  [Enter]', mouse.x > 0 && mouse.x > VIEW_W / 2 - 170 && mouse.x < VIEW_W / 2 + 170 && mouse.y > 320 && mouse.y < 376);
+  const hot = drawButton(g, VIEW_W / 2 - 170, 320, 340, 56, 'Sang Trang II  ▸  [Enter]', mouse.x > 0 && mouse.x > VIEW_W / 2 - 170 && mouse.x < VIEW_W / 2 + 170 && mouse.y > 320 && mouse.y < 376);
   drawCharacter(g, 'zero', VIEW_W / 2, 470, 'idle', Math.floor(G.t * 6) % 4, 1, 1, 1.4, G.t);
   g.restore();
 }
@@ -1171,12 +1412,20 @@ const INTRO = [
   "Giọng nói từ lề giấy vang lên: 'Vượt qua 5 trang bản thảo, đánh bại Kẻ Xóa Sổ ở trang cuối, ngươi sẽ bước ra thế giới thực.'",
   'Một giọt mực đơn độc không thể tự mở lối. Hãy mượn sức mạnh từ chính quá khứ của ngươi...'
 ];
+/* draw a line made of runs in different fonts, centred on x */
+function drawMixedTitle(g, runs, x, y, size, color) {
+  g.save(); g.textAlign = 'left';
+  const fontOf = r => `${r[2] || 800} ${Math.round(size * (r[1] === FONT ? 1.02 : 1))}px ${r[1]}`;
+  let w = 0; for (const r of runs) { g.font = fontOf(r); w += g.measureText(r[0]).width; }
+  let cx = x - w / 2;
+  for (const r of runs) { g.font = fontOf(r); g.fillStyle = color; g.fillText(r[0], cx, y); cx += g.measureText(r[0]).width; }
+  g.restore(); return w;
+}
 function drawInkTitle(g, text, x, y, size) {
-  g.save(); g.textAlign = 'center'; g.font = `900 ${size}px ${FONT}`;
-  g.fillStyle = 'rgba(28,28,28,.12)'; for (let i = 0; i < 4; i++) g.fillText(text, x + (hash2(i, 9) - .5) * 6, y + (hash2(i, 10) - .5) * 5);
-  g.fillStyle = COL.ink; g.fillText(text, x, y);
-  // ink drips under the letters
-  const w = g.measureText(text).width;
+  const runs = [['Chrono ', FONT_T, 800], ['I', FONT, 700], ['nk', FONT_T, 800]];
+  for (let i = 0; i < 4; i++) drawMixedTitle(g, runs, x + (hash2(i, 9) - .5) * 7, y + (hash2(i, 10) - .5) * 5, size, 'rgba(20,16,12,.14)');
+  const w = drawMixedTitle(g, runs, x, y, size, COL.ink);
+  g.save(); g.fillStyle = COL.ink;      // ink drips under the letters
   for (let i = 0; i < 9; i++) {
     const dx = x - w / 2 + hash2(i, 21) * w, len = 10 + hash2(i, 22) * 26 * (0.6 + 0.4 * Math.sin(G.menuT * 1.4 + i));
     g.fillRect(dx - 1.5, y + 4, 3, len); g.beginPath(); g.arc(dx, y + 4 + len, 3.2, 0, 7); g.fill();
@@ -1184,64 +1433,76 @@ function drawInkTitle(g, text, x, y, size) {
   g.restore();
 }
 function renderTitle(g) {
-  drawPaper(g, G.menuT * 8, 0);
+  const t = G.menuT;
+  drawPaper(g, t * 8, 0);
+  drawFog(g, t * 20, 0, t, 1.4);
   g.save();
-  g.strokeStyle = 'rgba(80,110,140,.1)'; g.lineWidth = 1;
+  g.strokeStyle = 'rgba(30,40,50,.12)'; g.lineWidth = 1;
   for (let y = 20; y < VIEW_H; y += 34) { g.beginPath(); g.moveTo(0, y); g.lineTo(VIEW_W, y); g.stroke(); }
-  g.strokeStyle = 'rgba(230,57,70,.22)'; g.beginPath(); g.moveTo(90, 0); g.lineTo(90, VIEW_H); g.stroke();
-  drawInkTitle(g, 'CHRONO INK', VIEW_W / 2, 150, 92);
-  g.textAlign = 'center'; g.fillStyle = COL.teal; g.font = `italic bold 22px ${FONT}`;
-  g.fillText('— M Ự C   T H Ờ I   G I A N —', VIEW_W / 2, 214);
+  g.strokeStyle = 'rgba(120,20,28,.35)'; g.beginPath(); g.moveTo(90, 0); g.lineTo(90, VIEW_H); g.stroke();
+  drawInkTitle(g, 'Chrono Ink', VIEW_W / 2, 160, 116);
   // Zero idle + floating ghost echo
-  const fr = Math.floor(G.menuT * 6) % 4;
-  drawCharacter(g, 'ghost', VIEW_W / 2 - 70, 384, 'idle', fr, 1, 0.35 + Math.sin(G.menuT * 2) * 0.1, 1.5, G.menuT);
-  drawCharacter(g, 'zero', VIEW_W / 2, 390, 'idle', fr, 1, 1, 2.0, G.menuT);
-  g.fillStyle = 'rgba(28,28,28,.15)'; g.beginPath(); g.ellipse(VIEW_W / 2, 392, 40, 6, 0, 0, 7); g.fill();
+  const fr = Math.floor(t * 6) % 4;
+  drawCharacter(g, 'ghost', VIEW_W / 2 - 78, 384, 'idle', fr, 1, 0.4 + Math.sin(t * 2) * 0.12, 1.5, t);
+  drawCharacter(g, 'zero', VIEW_W / 2, 390, 'idle', fr, 1, 1, 2.0, t);
+  g.fillStyle = 'rgba(10,8,6,.35)'; g.beginPath(); g.ellipse(VIEW_W / 2, 392, 44, 7, 0, 0, 7); g.fill();
+  g.restore();
+  const fl = 1 + Math.sin(t * 7.3) * 0.03;
+  drawLighting(g, 0, 0, [[VIEW_W / 2, 330, 330 * fl, 0.95], [VIEW_W / 2, 150, 620, 0.75], [VIEW_W / 2 - 78, 340, 160, 0.4]], 0.5);
+  g.save(); g.globalCompositeOperation = 'lighter'; tealGlow(g, VIEW_W / 2 - 78, 340, 90, 0.10 + Math.sin(t * 2) * 0.04); g.restore();
+  drawMotes(g, 0, 0, t);
+  g.save(); g.textAlign = 'center';
+  g.fillStyle = '#4fd1bf'; g.font = `italic 600 24px ${FONT}`;
+  g.fillText('~ Mực Thời Gian ~', VIEW_W / 2, 222);
   const bx = VIEW_W / 2 - 180, by = 420, bw = 360, bh = 58;
   const hot = mouse.x >= bx && mouse.x <= bx + bw && mouse.y >= by && mouse.y <= by + bh;
-  drawButton(g, bx, by, bw, bh, 'BẮT ĐẦU HÀNH TRÌNH  [Enter]', hot || Math.sin(G.menuT * 3) > 0.6);
-  g.font = `13px ${FONT}`; g.fillStyle = 'rgba(28,28,28,.6)';
-  g.fillText('A/D hoặc ←/→ di chuyển · W/↑/Space nhảy · R ghi & tua Bóng Ma · Backspace hồi sinh', VIEW_W / 2, 512);
-  if (ART.mode === 'vector') { g.fillText('(không đọc được ảnh sprite — đang dùng đồ họa vector)', VIEW_W / 2, 530); }
+  drawButton(g, bx, by, bw, bh, 'Bắt Đầu Hành Trình  [Enter]', hot || Math.sin(t * 3) > 0.6);
+  g.font = `15px ${FONT}`; g.fillStyle = 'rgba(230,220,203,.75)';
+  g.fillText('A/D hoặc ←/→ di chuyển · W/↑/Space nhảy · R ghi & tua Bóng Ma · Backspace hồi sinh · M nhạc', VIEW_W / 2, 510);
+  if (ART.mode === 'vector') g.fillText('(không đọc được ảnh sprite — đang dùng đồ họa vector)', VIEW_W / 2, 530);
   g.restore();
   g.drawImage(vignette, 0, 0);
   return { bx, by, bw, bh, hot };
 }
 function renderCutscene(g) {
-  const C = G.cut;
-  g.fillStyle = '#e9e2d4'; g.fillRect(0, 0, VIEW_W, VIEW_H);
-  drawPaper(g, 0, 0); g.fillStyle = 'rgba(28,28,28,.06)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
+  const C = G.cut, t = G.menuT;
+  drawPaper(g, 0, 0); drawFog(g, t * 10, 0, t, 1.5);
+  drawLighting(g, 0, 0, [[VIEW_W / 2, 250, 700, 0.85], [VIEW_W / 2, VIEW_H - 90, 200, 0.9]], 0.62);
+  drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center';
-  g.fillStyle = COL.teal; g.font = `italic 15px ${FONT}`; g.fillText('— Trang 0 —', VIEW_W / 2, 70);
-  g.font = `21px ${FONT}`;
+  g.fillStyle = '#4fd1bf'; g.font = `24px ${FONT_T}`; g.fillText('Trang 0', VIEW_W / 2, 74);
+  g.font = `23px ${FONT}`;
   let y = 150;
   for (let i = 0; i <= C.idx && i < INTRO.length; i++) {
     const full = INTRO[i], shown = i < C.idx ? full : full.slice(0, Math.floor(C.chars));
     const lines = wrapText(g, full, 760); let left = shown.length;
-    g.fillStyle = i < C.idx ? 'rgba(28,28,28,.42)' : COL.ink;
-    for (const ln of lines) { if (left > 0) g.fillText(ln.slice(0, left), VIEW_W / 2, y); left -= ln.length + 1; y += 30; }
-    y += 28;
+    g.fillStyle = i < C.idx ? 'rgba(20,16,12,.5)' : COL.ink;
+    for (const ln of lines) { if (left > 0) g.fillText(ln.slice(0, left), VIEW_W / 2, y); left -= ln.length + 1; y += 31; }
+    y += 26;
   }
   const done = C.chars >= INTRO[C.idx].length;
-  g.font = `14px ${FONT}`; g.fillStyle = `rgba(28,28,28,${done ? 0.5 + Math.sin(G.menuT * 5) * 0.3 : 0.35})`;
-  g.fillText(done ? '[Space] tiếp tục  ·  [Esc] bỏ qua tất cả' : '[Space] hiện nhanh  ·  [Esc] bỏ qua tất cả', VIEW_W / 2, VIEW_H - 40);
-  drawCharacter(g, 'zero', VIEW_W / 2, VIEW_H - 70, 'idle', Math.floor(G.menuT * 6) % 4, 1, 0.9, 1, G.menuT);
+  g.font = `16px ${FONT}`; g.fillStyle = `rgba(230,220,203,${done ? 0.55 + Math.sin(t * 5) * 0.3 : 0.45})`;
+  g.fillText(done ? '[Space] tiếp tục  ·  [Esc] bỏ qua tất cả' : '[Space] hiện nhanh  ·  [Esc] bỏ qua tất cả', VIEW_W / 2, VIEW_H - 22);
+  drawCharacter(g, 'zero', VIEW_W / 2, VIEW_H - 50, 'idle', Math.floor(t * 6) % 4, 1, 0.95, 1, t);
   g.restore(); g.drawImage(vignette, 0, 0);
 }
 function renderNext(g) {
-  drawPaper(g, G.menuT * 10, 0);
-  g.save(); g.textAlign = 'center'; g.fillStyle = COL.teal; g.font = `italic 16px ${FONT}`;
+  const t = G.menuT;
+  drawPaper(g, t * 10, 0); drawFog(g, t * 15, 0, t, 1.5);
+  drawLighting(g, 0, 0, [[VIEW_W / 2, 240, 640, 0.85]], 0.6);
+  for (let i = 0; i < 3; i++) drawCharacter(g, 'ghost', VIEW_W / 2 - 120 + i * 120, 450 - i * 20, 'idle', (Math.floor(t * 6) + i) % 4, 1, 0.55, 1.2, t + i);
+  drawMotes(g, 0, 0, t);
+  g.save(); g.textAlign = 'center'; g.fillStyle = '#4fd1bf'; g.font = `italic 24px ${FONT}`;
   g.fillText('— Trang II —', VIEW_W / 2, 170);
-  g.fillStyle = COL.ink; g.font = `bold 34px ${FONT}`; g.fillText('BẬC THANG CỦA NHỮNG KẺ ĐÃ KHUẤT', VIEW_W / 2, 220);
-  g.font = `italic 18px ${FONT}`; g.fillStyle = '#444';
-  g.fillText('Trang bản thảo này vẫn đang được phác thảo...', VIEW_W / 2, 270);
-  g.font = `15px ${FONT}`; g.fillText('[Enter] chơi lại Trang I   ·   [Esc] về màn hình chính', VIEW_W / 2, 320);
-  for (let i = 0; i < 3; i++) drawCharacter(g, 'ghost', VIEW_W / 2 - 120 + i * 120, 440 - i * 20, 'idle', (Math.floor(G.menuT * 6) + i) % 4, 1, 0.5, 1.2, G.menuT + i);
+  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText('Bậc Thang Của Những Kẻ Đã Khuất', VIEW_W / 2, 224);
+  g.font = `italic 20px ${FONT}`; g.fillStyle = '#2a231c';
+  g.fillText('Trang bản thảo này vẫn đang được phác thảo...', VIEW_W / 2, 272);
+  g.font = `18px ${FONT}`; g.fillText('[Enter] chơi lại Trang I   ·   [Esc] về màn hình chính', VIEW_W / 2, 318);
   g.restore(); g.drawImage(vignette, 0, 0);
 }
 function renderLoading(g) {
-  g.fillStyle = COL.paper; g.fillRect(0, 0, VIEW_W, VIEW_H);
-  g.fillStyle = COL.ink; g.font = `italic 20px ${FONT}`; g.textAlign = 'center';
+  g.fillStyle = '#14110e'; g.fillRect(0, 0, VIEW_W, VIEW_H);
+  g.fillStyle = GLOOM.text; g.font = `italic 22px ${FONT}`; g.textAlign = 'center';
   g.fillText('Đang mài mực...', VIEW_W / 2, VIEW_H / 2);
 }
 
@@ -1251,22 +1512,23 @@ function renderLoading(g) {
 let titleHit = null;
 function tick(dt) {
   G.menuT += dt;
+  if (Input.pressed('mute')) AudioSys.toggleMute();
   switch (G.scene) {
     case 'title':
-      if (Input.pressed('confirm') || (mouse.click && titleHit && titleHit.hot)) { G.scene = 'cutscene'; G.cut = { idx: 0, chars: 0, hold: 0 }; }
+      if (Input.pressed('confirm') || (mouse.click && titleHit && titleHit.hot)) { G.scene = 'cutscene'; G.cut = { idx: 0, chars: 0, hold: 0 }; AudioSys.play('ui'); }
       break;
     case 'cutscene': {
       const C = G.cut, line = INTRO[C.idx];
       if (Input.pressed('pause')) { startLevel(LEVEL1); break; }
-      if (C.chars < line.length) { C.chars += dt * 38; if (Input.pressed('skip') || Input.pressed('confirm')) C.chars = line.length; }
+      if (C.chars < line.length) { const c0 = Math.floor(C.chars / 2); C.chars += dt * 38; if (Math.floor(C.chars / 2) !== c0) AudioSys.play('type'); if (Input.pressed('skip') || Input.pressed('confirm')) C.chars = line.length; }
       else { C.hold += dt;
-        if (Input.pressed('skip') || Input.pressed('confirm') || C.hold > 5) { C.idx++; C.chars = 0; C.hold = 0; if (C.idx >= INTRO.length) startLevel(LEVEL1); } }
+        if (Input.pressed('skip') || Input.pressed('confirm') || C.hold > 5) { AudioSys.play('ui'); C.idx++; C.chars = 0; C.hold = 0; if (C.idx >= INTRO.length) startLevel(LEVEL1); } }
       break;
     }
-    case 'play': updatePlay(dt); break;
+    case 'play': updatePlay(dt); AudioSys.recording(!!G.rec && !G.paused); break;
     case 'next':
       if (Input.pressed('confirm')) startLevel(LEVEL1);
-      else if (Input.pressed('pause')) G.scene = 'title';
+      else if (Input.pressed('pause')) { G.scene = 'title'; AudioSys.mode('title'); }
       break;
   }
   Input.clear(); mouse.click = false;
@@ -1301,6 +1563,12 @@ async function boot() {
   buildPaper();
   render();
   try {
+    if (document.fonts && document.fonts.load) await Promise.race([
+      Promise.all(['600 20px "Grenze Gotisch"', '800 20px "Grenze Gotisch"', '20px "EB Garamond"', 'italic 20px "EB Garamond"', 'bold 20px "EB Garamond"']
+        .map(f => document.fonts.load(f, 'Chrono Ink Mực Thời Gian'))),
+      new Promise(r => setTimeout(r, 3000))]);
+  } catch (e) { /* fall back to system serif */ }
+  try {
     const [z, gh, t] = await Promise.all([loadImage(ASSET_SRC.zero), loadImage(ASSET_SRC.ghost), loadImage(ASSET_SRC.tiles)]);
     const sheets = { zero: removeWhiteBackground(z), ghost: removeWhiteBackground(gh), tiles: removeWhiteBackground(t) };
     buildSpriteArt(sheets); ART.mode = 'sprite';
@@ -1321,7 +1589,7 @@ window.CHRONO = {
   tap(a) { pressQ.add(a); },
   startLevel() { startLevel(LEVEL1); },
   vector() { buildVectorArt(); ART.mode = 'vector'; },
-  render
+  render, AudioSys
 };
 boot();
 })();

@@ -36,9 +36,9 @@ async function scenario(page, name, fn) {
     wait(0.9); log.push('angle (ghost)=' + (G.level.seesaw.angle*180/Math.PI).toFixed(1));
     jump('right', 30); snap('on beam'); walkTo(1775); snap('right end');
     jump('right', 40); snap('ledge'); walkTo(1960); log.push('CP2 active=' + G.level.checkpoints[1].active);
-    walkTo(2030, 3000); let w=0; while(!P().grounded && w++<600) step(1); walkTo(2060); snap('on B'); log.push('B pressed=' + G.level.buttons[1].pressed);
+    walkTo(2030, 3000); let w=0; while(!P().grounded && w++<600) step(1); walkTo(2035); snap('on B'); log.push('B pressed=' + G.level.buttons[1].pressed);
     C.tap('rec'); step(1); wait(5.1); snap('auto-rewind 3'); const t0 = G.stats.time;
-    walkTo(2100); jump('right', 22); snap('S1'); jump('right', 22); snap('S2'); jump('right', 22); snap('C column');
+    walkTo(2062); jump('right', 22); snap('S1'); jump('right', 22); snap('S2'); jump('right', 22); snap('C column');
     log.push('lever=' + G.level.levers[0].on + ' G1 open=' + G.level.gates[0].open.toFixed(2) + ' elapsed=' + (G.stats.time-t0).toFixed(2));
     walkTo(2518, 3000); snap('door'); step(5);
     log.push('COMPLETE=' + !!G.complete + ' time=' + G.stats.time.toFixed(1) + ' ghosts=' + G.stats.ghosts + ' deaths=' + G.stats.deaths);
@@ -63,8 +63,15 @@ async function scenario(page, name, fn) {
     jump('right', 40); snap('after jump'); log.push('on ledge=' + (feet() <= 521 && !P().dead));
   `);
   await scenario(page, 'CHEAT: gate without ghost', `
-    G.player.x = 1950; G.player.y = 476; step(10); walkTo(2105, 3000); jump('right',40); jump('right',40); jump('right',40); walkTo(2330);
+    G.player.x = 1950; G.player.y = 476; step(10); walkTo(2062, 3000); jump('right',22); jump('right',22); jump('right',22); walkTo(2330);
     walkTo(2518, 3000); snap('at gate'); log.push('COMPLETE=' + !!G.complete);
+  `);
+  await scenario(page, 'TRAP: fall in front of the gates, then climb back out', `
+    G.player.x = 1950; G.player.y = 476; step(10); walkTo(2062, 3000); jump('right',22); jump('right',22); jump('right',22); walkTo(2330);
+    log.push('lever=' + G.level.levers[0].on); walkTo(2405, 3000); snap('fell in front of the gates (G1 open=' + G.level.gates[0].open + ')');
+    walkTo(2180, 3000); snap('walked back under S2 into the gap'); jump('left', 40); snap('jumped onto S1');
+    walkTo(2035, 3000); snap('back at B'); log.push('back at B=' + (Math.abs(cx()-2035)<10 && feet()===1040));
+    walkTo(2062); jump('right',22); jump('right',22); jump('right',22); snap('climbed back up'); log.push('back on lever ledge=' + (feet()===800));
   `);
   console.log('\npage errors:', errs.length ? errs : 'none');
   await b.close();

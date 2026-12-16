@@ -8,4 +8,7 @@ Game giải đố đi cảnh vòng lặp thời gian (HTML5 Canvas, 1 file duy n
 - `tools/build.py` — đóng gói `src` + `assets` → `index.html`: `python3 tools/build.py`
 - `tools/verify-level1.js` — bot Playwright tự chơi hết Trang I và thử các đường gian lận.
 
-Điều khiển: A/D hoặc ←/→ di chuyển · W/↑/Space nhảy · R ghi/tua Bóng Ma · Backspace hồi sinh · Esc tạm dừng.
+Điều khiển: A/D hoặc ←/→ di chuyển · W/↑/Space nhảy · R ghi/tua Bóng Ma · Backspace hồi sinh tại Đèn Ký Ức · M bật/tắt nhạc · Esc tạm dừng.
+
+Phông chữ (giấy phép SIL OFL, nhúng trong file): Grenze Gotisch, EB Garamond — xem `assets/fonts/`.
+Âm thanh: tạo bằng WebAudio ngay trong code, không dùng file âm thanh.
