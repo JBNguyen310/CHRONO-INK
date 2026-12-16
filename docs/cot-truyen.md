@@ -37,7 +37,7 @@ Mỗi trang mới phải bám theo đây để mạch truyện thống nhất v�
 
 | Trang | Mạch truyện | Thì thầm | Mảnh ký ức (Người Vẽ) |
 |---|---|---|---|
-| 0 | Zero tỉnh dậy; Giọng nói giao nhiệm vụ: vượt 5 trang, đánh bại Kẻ Xóa Sổ | — | — |
+| Lời Mở Đầu | Zero tỉnh dậy; Giọng nói giao nhiệm vụ: vượt 5 trang, đánh bại Kẻ Xóa Sổ | — | — |
 | I — Đường Cong Ký Ức | Gieo mầm. Giọng nói khen Zero bỏ lại bóng đầu tiên. Cuối trang Zero thấy "nhẹ đi, lạnh hơn" | "...đừng đi..." | 1: hứa vẽ cho giọt mực một con đường · 2: tẩy mãi nét hỏng, "thứ đáng sợ không phải cục tẩy" |
 | II — Bậc Thang Của Những Kẻ Đã Khuất | Zero đứng lên vai chính mình để leo; "những kẻ đã khuất" là các nét bị tẩy | "...ngươi đang giẫm lên ta..." | Người Vẽ tẩy đi hình một người bạn, vẽ lại mãi không xong |
 | III — Điệu Vũ Nghịch Lý | Bóng Ma bên tháp kia di chuyển như soi gương — ai mới là bản gốc? | gọi tên "...Zero..." | Người Vẽ viết: "ta ghét nhìn mình trong gương" |

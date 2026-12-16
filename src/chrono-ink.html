@@ -562,7 +562,7 @@ const LEVEL1 = {
 };
 const SPEAKER = { voice: 'Giọng nói từ lề giấy', zero: 'Zero', whisper: '(tiếng thì thầm)', narr: '' };
 const INTRO_LINES = [
-  { who: 'zero', text: 'Trang 0: Ta tỉnh dậy giữa những nét mực khô lạnh của một cuốn sổ bỏ hoang...' },
+  { who: 'zero', text: 'Ta tỉnh dậy giữa những nét mực khô lạnh của một cuốn sổ bỏ hoang...' },
   { who: 'narr', text: "Giọng nói từ lề giấy vang lên: 'Vượt qua 5 trang bản thảo, đánh bại Kẻ Xóa Sổ ở trang cuối, ngươi sẽ bước ra thế giới thực.'" },
   { who: 'voice', text: 'Một giọt mực đơn độc không thể tự mở lối. Hãy mượn sức mạnh từ chính quá khứ của ngươi...' }
 ];
@@ -1521,7 +1521,7 @@ function drawComplete(g) {
 
 /* ---------- title / cutscene / next ---------- */
 function startIntro() {
-  G.scene = 'cutscene'; G.cut = { page: 'Trang 0', lines: INTRO_LINES, idx: 0, chars: 0, hold: 0, done: () => startLevel(LEVEL1) };
+  G.scene = 'cutscene'; G.cut = { page: 'Lời Mở Đầu', lines: INTRO_LINES, idx: 0, chars: 0, hold: 0, done: () => startLevel(LEVEL1) };
 }
 function startInterlude() {
   const s = G.stats;
