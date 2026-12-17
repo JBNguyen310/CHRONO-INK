@@ -20,13 +20,20 @@ Game giải đố đi cảnh vòng lặp thời gian (HTML5 Canvas, 1 file duy n
   - giẫm N1 rồi tự chạy sang N2;
   - đo cửa sổ đồng bộ (lệch ±0,25 giây thì qua, ±0,4 giây thì trượt);
   - nghịch lý (laser chạm Bóng Ma) và việc tua lại cả thế giới khi bấm R.
+- `tools/verify-level4.js` — bot Playwright tự chơi hết Trang IV (4 khu vực, 6 bóng) và thử các đường gian lận:
+  - đi thẳng vào bánh răng, chỉ dùng 1 bóng cho 2 cặp; đo thời gian kẹt (đúng 4,000 giây, cắn lại ngay bước hết giờ);
+  - chạy tới bệ thủy lực khi không có mồi, nhảy qua quái Glitch, dụ quái ra khỏi hầm;
+  - dò pha của 3 quả cầu xích, đi qua cổng T khi không ai giữ S2;
+  - lên gờ cao khi không có bóng trên bập bênh, nhảy qua laser đang sáng, mở cửa khi mới có 2 chìa;
+  - tua lại cả thế giới đưa quái Glitch về chỗ cũ.
 - `docs/trang-ii-thiet-ke.md` — thiết kế Trang II đúng như bản đã làm, kèm các con số đã được bot kiểm chứng.
 - `docs/trang-iii-thiet-ke.md` — thiết kế Trang III đúng như bản đã làm (bản đồ, lời giải, cửa sổ thời gian).
+- `docs/trang-iv-thiet-ke.md` — thiết kế Trang IV đúng như bản đã làm (bánh răng kẹt 4 giây, AI quái Glitch, cửa sổ con lắc).
 - `docs/cot-truyen.md` — cốt truyện gốc (story bible) cho cả 5 trang: các giọng kể, mô-típ, tiến trình gieo mầm cho cú lật ở Trang V.
 
 Điều khiển: A/D hoặc ←/→ di chuyển · W/↑/Space nhảy · R ghi/tua Bóng Ma · Backspace hồi sinh tại Đèn Ký Ức · M bật/tắt nhạc · Esc tạm dừng.
 
-Chọn trang nhanh để thử: phím **1** sang Trang I, phím **2** sang Trang II, phím **3** sang Trang III, dùng được ở mọi màn hình. Cũng có thể bấm ô "Trang I / II / III" ở góc dưới bên phải màn chơi, hoặc góc trên bên phải màn hình tiêu đề.
+Chọn trang nhanh để thử: phím **1** sang Trang I, phím **2** sang Trang II, phím **3** sang Trang III, phím **4** sang Trang IV, dùng được ở mọi màn hình. Cũng có thể bấm ô "Trang I / II / III / IV" ở góc dưới bên phải màn chơi, hoặc góc trên bên phải màn hình tiêu đề.
 
 Phông chữ (giấy phép SIL OFL, nhúng trong file): Grenze Gotisch, EB Garamond — xem `assets/fonts/`.
 Âm thanh: tạo bằng WebAudio ngay trong code, không dùng file âm thanh.

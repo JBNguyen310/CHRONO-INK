@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>CHRONO INK — Mực Thời Gian</title>
-<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Page III splits two mirrored towers with a glass wall: rewinding rewinds the whole world, red laser turrets and retracting wall spikes run on a rhythm, a ghost in one tower holds a lever that lowers a ledge in the other, and two energy-core buttons on opposite summits must be pressed in the same beat to shatter the wall and open the exit. Keys 1, 2 and 3 jump between pages.">
+<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Page III splits two mirrored towers with a glass wall: rewinding rewinds the whole world, red laser turrets and retracting wall spikes run on a rhythm, a ghost in one tower holds a lever that lowers a ledge in the other, and two energy-core buttons on opposite summits must be pressed in the same beat to shatter the wall and open the exit. Page IV is a long gauntlet: a ghost wedged between two meshing spiked gears jams them for exactly four seconds, a ghost decoy lures a blinking Glitch monster into a pit while Zero rides a hydraulic piston, spiked chain pendulums swing across a lever-and-gate corridor, and three keys unlock a chained iron gate. Keys 1 to 4 jump between pages.">
 <style>
 /*__FONTS__*/
   html,body{margin:0;height:100%;background:#1C1C1C;overflow:hidden;}
@@ -20,7 +20,7 @@
    CHRONO INK — Mực Thời Gian
    Single-file HTML5 Canvas game.
    Trang I: "Đường Cong Ký Ức" · Trang II: "Bậc Thang Của Những Kẻ Đã Khuất"
-   · Trang III: "Điệu Vũ Nghịch Lý".
+   · Trang III: "Điệu Vũ Nghịch Lý" · Trang IV: "Lời Nguyền Lặp Lại".
    ===================================================================== */
 const ASSET_SRC = {
   zero:  "__ASSET_ZERO__",
@@ -66,6 +66,12 @@ const LASER_WARN = 0.45;            // a cycling laser flickers this long before
 const SPIKE_WARN = 0.35;            // retracting wall spikes rattle this long before they shoot out
 const SPIKE_TIME = 0.12;            // seconds to shoot out / pull back
 const SPIKE_LETHAL = 0.35;          // extension fraction from which the spikes hurt
+// Trang IV
+const JAM_TIME = 4.0;               // a ghost wedged in the gears holds them open exactly this long
+const GEAR_WARN = 1.0;              // the jammed gears shudder this long before they bite again
+const GEAR_OPEN = 0.16, GEAR_SHUT = 0.14;   // seconds for the gears to pry apart / snap shut (visual)
+const GLITCH = { w: 52, h: 64, patrol: 70, chase: 290, accel: 1500, pounceR: 150, pounceCD: 0.9,
+  charge: 0.9, recover: 0.3, feed: 1.4, sniff: 1.1, stuckT: 0.3, blinkMax: 260 };
 
 /* ------------------------------------------------------------------ *
  * 1. UTILS
@@ -107,7 +113,7 @@ const KEYMAP = {
   KeyW:'jump', ArrowUp:'jump', Space:'jump',
   KeyR:'rec', Backspace:'respawn', Enter:'confirm', NumpadEnter:'confirm',
   Escape:'pause', Backquote:'debug', KeyM:'mute',
-  Digit1:'lv1', Digit2:'lv2', Digit3:'lv3', Numpad1:'lv1', Numpad2:'lv2', Numpad3:'lv3'   // quick page select (testing)
+  Digit1:'lv1', Digit2:'lv2', Digit3:'lv3', Digit4:'lv4', Numpad1:'lv1', Numpad2:'lv2', Numpad3:'lv3', Numpad4:'lv4'   // quick page select (testing)
 };
 const heldCodes = new Set();
 const virtualHeld = new Set();     // used by the test API
@@ -159,9 +165,14 @@ const TILE_RECTS = {
 const TRAP_RECTS = {
   inkPipe: [100, 392, 92, 100],
   inkSplash: [110, 590, 330, 110],
-  turret: [577, 466, 220, 182], turretMuzzle: [220, 46]     // muzzle point, relative to the crop
+  turret: [577, 466, 220, 182], turretMuzzle: [220, 46],    // muzzle point, relative to the crop
+  // Trang IV — row 1, col 1: spiked gear · row 1, col 2: spiked ball (chain drawn in code) · row 3, col 2: the Glitch
+  gear: [112, 59, 291, 281], gearR: 145,                    // gearR = tip radius in sheet px
+  mace: [667, 190, 184, 192], maceC: [92, 100], maceR: 62,  // ball centre in the crop, core radius
+  glitch: [607, 703, 322, 274]
 };
 const TURRET_W = 60;                // world width of a laser turret
+const GEAR_ART_R = 74, MACE_ART_R = 24, GLITCH_ART_H = 76;   // world sizes of the Trang IV sprites
 
 function loadImage(src) {
   return new Promise((res, rej) => {
@@ -303,6 +314,57 @@ function buildSpriteArt(sheets) {
     ART.turret = { c: tc, w: TURRET_W, h: th * tk, mx: TRAP_RECTS.turretMuzzle[0] * tk, my: TRAP_RECTS.turretMuzzle[1] * tk };
   }
   if (!ART.turret) ART.turret = vectorTurret();
+  // Trang IV
+  if (sheets.traps) {
+    const X = sheets.traps;
+    { const [x, y, w, h] = TRAP_RECTS.gear, k = GEAR_ART_R / TRAP_RECTS.gearR;
+      const c = keyOutLight(crop(X, x, y, w, h, w * k * RES, h * k * RES), 215); grade(c, 0.86, 0.75);   // see through the spokes
+      ART.gear = { c, w: w * k, h: h * k }; }
+    { const [x, y, w, h] = TRAP_RECTS.mace, k = MACE_ART_R / TRAP_RECTS.maceR;
+      const c = crop(X, x, y, w, h, w * k * RES, h * k * RES); grade(c, 0.86, 0.75);
+      ART.mace = { c, w: w * k, h: h * k, cx: TRAP_RECTS.maceC[0] * k, cy: TRAP_RECTS.maceC[1] * k }; }
+    { const [x, y, w, h] = TRAP_RECTS.glitch, k = GLITCH_ART_H / h;
+      const c = crop(X, x, y, w, h, w * k * RES, h * k * RES);
+      ART.glitch = { c, w: w * k, h: h * k, red: tintCanvas(c, 'rgba(230,57,70,1)') }; }
+  }
+  if (!ART.gear) Object.assign(ART, vectorTrang4());
+}
+/* make the paper-white holes of a sprite transparent (the gear's spokes) */
+function keyOutLight(c, th) {
+  const g = c.getContext('2d');
+  try { const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+    for (let i = 0; i < d.length; i += 4) { const mn = Math.min(d[i], d[i + 1], d[i + 2]); if (mn > th) d[i + 3] = 0; else if (mn > th - 30) d[i + 3] = Math.round(d[i + 3] * (th - mn) / 30); }
+    g.putImageData(id, 0, 0); } catch (e) { /* ignore */ }
+  return c;
+}
+/* a solid-colour silhouette of a sprite (the Glitch's blink target) */
+function tintCanvas(src, color) {
+  const c = mkCanvas(src.width, src.height), g = c.getContext('2d');
+  g.drawImage(src, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+/* procedural Trang IV art (vector mode / no trap sheet) */
+function vectorTrang4() {
+  const out = {};
+  { const R = GEAR_ART_R, s = R * 2 + 4, c = mkCanvas(s * RES, s * RES), g = c.getContext('2d'); g.scale(RES, RES); g.translate(s / 2, s / 2);
+    g.fillStyle = '#5c5550'; g.strokeStyle = COL.ink; g.lineWidth = 2;
+    g.beginPath(); for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2, rr = i % 2 ? R * 0.8 : R; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#3a3531'; g.beginPath(); g.arc(0, 0, R * 0.62, 0, 7); g.fill(); g.stroke();
+    g.strokeStyle = '#6e665e'; g.lineWidth = 5; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.beginPath(); g.moveTo(Math.cos(a) * 9, Math.sin(a) * 9); g.lineTo(Math.cos(a) * R * 0.58, Math.sin(a) * R * 0.58); g.stroke(); }
+    g.fillStyle = '#2b2622'; g.beginPath(); g.arc(0, 0, 9, 0, 7); g.fill();
+    out.gear = { c, w: s, h: s }; }
+  { const R = MACE_ART_R, s = R * 3.2, c = mkCanvas(s * RES, s * RES), g = c.getContext('2d'); g.scale(RES, RES); g.translate(s / 2, s / 2);
+    g.fillStyle = '#4e4843'; g.strokeStyle = COL.ink; g.lineWidth = 1.6;
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.beginPath(); g.moveTo(Math.cos(a + .2) * R * .9, Math.sin(a + .2) * R * .9); g.lineTo(Math.cos(a) * R * 1.5, Math.sin(a) * R * 1.5); g.lineTo(Math.cos(a - .2) * R * .9, Math.sin(a - .2) * R * .9); g.fill(); g.stroke(); }
+    g.fillStyle = '#5e5852'; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill(); g.stroke();
+    out.mace = { c, w: s, h: s, cx: s / 2, cy: s / 2 }; }
+  { const h = GLITCH_ART_H, w = h * 1.17, c = mkCanvas(w * RES, h * RES), g = c.getContext('2d'); g.scale(RES, RES);
+    g.fillStyle = '#0d0b0b'; g.beginPath(); g.ellipse(w / 2, h * 0.55, w * 0.32, h * 0.36, 0, 0, 7); g.fill();
+    for (let i = 0; i < 9; i++) { const a = -Math.PI * (0.15 + i * 0.09); g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 12, h * 0.4 + Math.sin(a) * 12); g.lineTo(w / 2 + Math.cos(a) * 34, h * 0.36 + Math.sin(a) * 30); g.lineTo(w / 2 + Math.cos(a + .2) * 12, h * 0.4 + Math.sin(a + .2) * 12); g.fill(); }
+    g.fillRect(w * 0.28, h * 0.75, 7, h * 0.25); g.fillRect(w * 0.62, h * 0.75, 7, h * 0.25);
+    g.fillStyle = COL.red; for (const dx of [-7, 7]) { g.beginPath(); g.ellipse(w / 2 + dx, h * 0.42, 4, 2.2, 0, 0, 7); g.fill(); }
+    out.glitch = { c, w, h, red: tintCanvas(c, 'rgba(230,57,70,1)') }; }
+  return out;
 }
 /* procedural laser turret (vector mode / no trap sheet): same layout as the sprite */
 function vectorTurret() {
@@ -353,7 +415,7 @@ function buildVectorArt() {
     g.lineWidth = 0.9; g.beginPath(); g.moveTo(8, 18); g.lineTo(18, 24); g.lineTo(15, 36); g.moveTo(26, 14); g.lineTo(32, 28); g.stroke();
     return c;
   })();
-  ART.traps = null; ART.turret = vectorTurret();
+  ART.traps = null; ART.turret = vectorTurret(); Object.assign(ART, vectorTrang4());
   const vprop = (ww, wh, fn, sink = 0) => { const c = mkCanvas(ww * RES, wh * RES), g = c.getContext('2d'); g.scale(RES, RES); fn(g, ww, wh); return { c, w: ww, h: wh, sink }; };
   const door = open => (g, w, h) => {
     g.lineJoin = 'round';
@@ -855,7 +917,149 @@ const LEVEL3 = {
         : 'Đừng ngoái lại tìm hình phản chiếu. Trang IV đang chờ: ở đó, thời gian bị nguyền.' }
   ]
 };
-const LEVELS = [LEVEL1, LEVEL2, LEVEL3];
+/* ------------------------------------------------------------------ *
+ * 6e. LEVEL 4 DATA — "TRANG IV: LỜI NGUYỀN LẶP LẠI" (3600 × 1400)
+ * ------------------------------------------------------------------ *
+ *  The longest page. Rewind rewinds the world (as on Trang III) and four
+ *  new things live here:
+ *   · Crushing gears: two spiked gears bite across a corridor. Zero dies on
+ *     contact. A ghost that runs into the bite JAMS them for exactly
+ *     JAM_TIME (4.0 s, fixed-step clock) — then they close and grind it.
+ *     Touching a gear while recording ends the recording right there.
+ *   · Spiked chain pendulums: angle = amp·sin(2π(clock+offset)/period).
+ *   · The Glitch: a red-eyed ink beast born from eraser streaks. It hunts
+ *     the nearest MOVING ink inside its torn-page arena, pounces, and blinks
+ *     (teleports after a visible charge) up or down ledges it can't walk.
+ *     It devours ghosts — so a ghost can lure it into the dead-end tunnel.
+ *   · Three keys, one triple-locked exit.
+ *  Zone 1  gear mill: ghost 1 jams G1, ghost 2 runs through and jams G2.
+ *  Zone 2  decoy pit: a ghost drops into the tunnel as bait, Zero crosses
+ *          the cave and rides the hydraulic piston up to Key 1.
+ *  Zone 3  chain corridor: ghost 1 holds lever S1 (lift 1 up), ghost 2
+ *          holds button S2 (gate T open), Zero dashes through 3 pendulums,
+ *          pulls S3 (lift 2) → Key 2.
+ *  Zone 4  seesaw + laser → Key 3 on the highest ledge → unlock the exit.
+ * ------------------------------------------------------------------ */
+const LEVEL4 = {
+  id: 4, page: 'Trang IV', roman: 'IV', title: 'Lời Nguyền Lặp Lại', W: 3600, H: 1400,
+  start: { x: 120, y: 1080 },
+  maxGhosts: 2, freeze: 8, loopWorld: true,
+  solids: [
+    [0, 0, 40, 1400], [3560, 0, 40, 1400],     // world borders
+    // ---- zone 1: gear mill ----
+    [40, 1080, 920, 120],                      // floor of the start room, the corridor and the cave rim
+    [120, 960, 120, 40],                       // ledge in the start room (memory 1)
+    [320, 680, 1240, 280],                     // corridor ceiling = cave ceiling (its top is an open roof)
+    // ---- zone 2: decoy pit ----
+    [40, 1200, 600, 200],                      // rock under the start room
+    [640, 1360, 400, 40],                      // floor of the dead-end tunnel
+    [1040, 1080, 640, 320],                    // cave floor (hole at x 960–1040 drops into the tunnel)
+    [1680, 680, 80, 720],                      // Key 1 ledge, east wall of the piston shaft
+    // ---- zone 3: chain corridor ----
+    [1760, 1000, 480, 400],                    // lower hall floor (lever S1, lift 1)
+    [1880, 360, 240, 520],                     // low ceiling of the hall / west wall of lift 1
+    [2120, 360, 800, 80],                      // corridor ceiling (pendulum pivots)
+    [2240, 640, 680, 760],                     // the walkway
+    [2920, 680, 80, 720],                      // under lift 2
+    // ---- zone 4: seesaw, laser, triple lock ----
+    [3000, 400, 120, 1000],                    // Key 2 block (Đèn 3)
+    [3120, 640, 440, 760],                     // zone 4 floor
+    [3440, 440, 80, 40],                       // ledge M over the locked gate
+    [3520, 320, 40, 40]                        // the highest ledge (Key 3)
+  ],
+  hazards: [],
+  gears: [         // x = axle line, the bite spans the corridor top..bottom
+    { id: 'G1', x: 460, top: 960, bottom: 1080, r: 72, spin: 2.6 },
+    { id: 'G2', x: 720, top: 960, bottom: 1080, r: 72, spin: -2.9 }
+  ],
+  pendulums: [     // pivot, chain length, swing amplitude (rad), period, phase — a wave that rolls right at running speed
+    { x: 2410, y: 444, len: 160, amp: 1.0, period: 3.2, offset: 0, r: 24 },
+    { x: 2550, y: 444, len: 160, amp: 1.0, period: 3.2, offset: -0.56, r: 24 },
+    { x: 2690, y: 444, len: 160, amp: 1.0, period: 3.2, offset: -1.12, r: 24 }
+  ],
+  glitches: [{ id: 'M', x: 1400, y: 1080, patrol: [1180, 1500],
+    arena: [[920, 960, 760, 120], [640, 1080, 400, 280]],     // the cave + the hole and tunnel under it
+    walls: [[880, 960, 40, 120]] }],                          // torn edge of its page: it cannot leave the cave
+  movers: [
+    { id: 'piston', x: 1560, w: 120, yOff: 1080, yOn: 680, speed: 220, ride: true, hydraulic: true },
+    { id: 'L1', x: 2120, w: 120, yOff: 1000, yOn: 640, speed: 200, cond: 'lever:S1', chainTop: 440 },
+    { id: 'L2', x: 2920, w: 80, yOff: 640, yOn: 400, speed: 200, cond: 'lever:S3', ride: true, chainTop: 220 }
+  ],
+  lasers: [
+    { id: 'L4', x: 3120, y: 486, dir: 'right', period: 3.5, on: 2, offset: 0, mount: 'niche' }
+  ],
+  elevator: null,
+  seesaw: { px: 3260, py: 584, half: 120, maxDeg: 26, speedDeg: 80, post: 640 },
+  buttons: [{ id: 'S2', x: 2290, y: 640 }],
+  levers: [{ id: 'S1', x: 2000, y: 1000, hold: true }, { id: 'S3', x: 2900, y: 640 }],
+  gates: [
+    { id: 'T', x: 2860, w: 20, top: 440, bottom: 640, cond: 'button:S2' },
+    { id: 'GX', x: 3460, w: 20, top: 480, bottom: 640, cond: 'lock', lock: true }
+  ],
+  door: { x: 3518, y: 640, cond: 'lock' },
+  keys: [{ id: 1, x: 1708, y: 650 }, { id: 2, x: 3032, y: 372 }, { id: 3, x: 3540, y: 292 }],
+  lock: { need: 3, x: 3470, y: 640 },
+  checkpoints: [{ x: 840, y: 1080 }, { x: 1732, y: 680 }, { x: 3088, y: 400 }],
+  wires: [
+    { cond: 'lever:S1', pts: [[2000, 1022], [2180, 1022]] },
+    { cond: 'button:S2', pts: [[2290, 662], [2870, 662], [2870, 640]] },
+    { cond: 'lever:S3', pts: [[2900, 662], [2960, 662]] }
+  ],
+  labels: [['S1', 2000, 940], ['S2', 2290, 606], ['S3', 2900, 584]],
+  triggers: [
+    { once: true, rect: [40, 940, 260, 140], speaker: 'Giọng nói từ lề giấy',
+      text: 'Trang IV — Lời Nguyền Lặp Lại. Ở trang này, mọi thứ quay vòng: bánh răng, xích sắt, và cả thời gian — tua lại là tua cả thế giới. Ba chìa khóa mở Cổng Phong Ấn ở cuối trang.' },
+    { once: true, rect: [300, 960, 100, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Hai cặp bánh răng gai cắn khít lối đi. Chạm vào là nát. Nhưng một Bóng Ma lao vào kẽ răng sẽ làm chúng kẹt đúng 4 giây. Nhấn [R] rồi chạy thẳng vào bánh răng — đoạn ghi tự tua lại ngay khi ngươi chạm.' },
+    { once: true, rect: [800, 960, 80, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Hầm phía trước là lãnh địa của Glitch — tay sai của Kẻ Xóa Sổ. Nó đánh hơi vết mực đang chuyển động và chạy nhanh hơn ngươi. Đừng bước vào khi nó còn thấy ngươi.' },
+    { once: true, rect: [860, 960, 60, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Cái hố ngay cửa hầm rơi xuống một đường hầm cụt. Ghi một Bóng Ma nhảy xuống hố làm mồi — tua lại trước khi con quái tóm được ngươi. Khi nó lao theo xuống hầm, nhảy qua hố và chạy tới bệ thủy lực.' },
+    { once: true, rect: [1880, 880, 200, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Cần gạt S1 nâng bệ 1 — chỉ khi có kẻ đứng giữ. Đứng lên bệ trước, nhấn [R], chạy tới cần gạt, rồi tua lại.' },
+    { once: true, rect: [2240, 520, 100, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Nút S2 giữ cổng sắt cuối hành lang mở. Ba quả cầu xích đung đưa nối đuôi nhau như một con sóng — đứng giữa chúng là chết. Bắt nhịp, rồi lướt một mạch.' },
+    { once: true, rect: [3000, 280, 120, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Cổng Phong Ấn có ba ổ khóa. Chìa cuối nằm trên mỏm đá cao nhất. Bập bênh chỉ nhấc đầu phải khi đầu trái có sức nặng — và tia laser quét ngay trên đầu ngươi.' }
+  ],
+  events: {
+    firstJam: 'Chúng kẹt rồi — đúng 4 giây. Ghi Bóng Ma thứ hai ngay: chạy qua khe, lao vào cặp bánh răng thứ hai.',
+    glitchWake: 'Nó thấy ngươi rồi! Chạy!',
+    ghostEaten: 'Thấy chưa? Nó chỉ ăn những mảnh vụn. Mồi tốt lắm — giờ đi đi.',
+    key1: 'Chìa thứ nhất. Còn hai.',
+    key2: 'Chìa thứ hai. Cổng Phong Ấn đang chờ.',
+    key3: 'Đủ ba chìa! Tra chúng vào Cổng Phong Ấn.',
+    unlock: 'Ba sợi xích rơi xuống. Lời nguyền đã bị bẻ gãy... ít nhất là ở trang này.'
+  },
+  memories: [
+    { id: 1, x: 180, y: 932, title: 'Mảnh ký ức 1/2 · chiếc đồng hồ trên tường',
+      text: '"Ta vẽ lại cái đồng hồ trên tường lần thứ một trăm. Kim giây cứ lệch một li. Ta tẩy, vẽ, tẩy... Đến khi ngẩng lên, trời đã sáng ba lần. Những vệt tẩy ấy không biến mất — chúng đen lại, và bắt đầu cựa quậy."' },
+    { id: 2, x: 420, y: 652, title: 'Mảnh ký ức 2/2 · dòng cuối cùng',
+      text: '"Đây là trang cuối. Giấy mỏng đến mức nhìn xuyên thấy bàn tay. Nếu nét này vẫn hỏng... thì thôi, ta sẽ gấp sổ lại. Xin lỗi, giọt mực nhỏ. Con đường ta hứa, ta chưa vẽ xong."' }
+  ],
+  erased: [[260, 1080, 1], [1300, 1080, -1], [2060, 1000, 1], [3300, 640, -1]],
+  whispers: { 1: '...đừng... đừng bắt ta lao vào nữa...', 2: '...nát rồi... lại nát rồi...', 3: '...nó đang ăn ta... Zero... cứu...', 5: '...lần nữa... lại lần nữa... ngươi không mệt sao...?' },
+  stepWhispers: ['...giẫm lên ta đi... nhanh lên...', '...nó tới rồi... nó tới rồi...'],
+  eatWhisper: '...đừng để nó nuốt ta...!',
+  crushWhisper: '...Zero... đau quá...',
+  firstAbandon: 'Đừng nghe chúng van xin. Một mảnh vụn bị nghiền nát thì lời nguyền yếu đi một chút.',
+  intro: { page: 'Trang IV', lines: [
+    { who: 'voice', text: 'Kẻ Xóa Sổ đang ở ngay trang sau. Hắn ghét những kẻ sống sót.' },
+    { who: 'zero', text: 'Trang giấy này kêu lạch cạch như ruột một chiếc đồng hồ. Và ở đâu đó dưới hầm... có thứ đang đánh hơi.' },
+    { who: 'whisper', text: '...nó sinh ra từ những vệt tẩy... những vệt tẩy của ngươi...' }
+  ] },
+  interlude: s => [
+    { who: 'voice', text: 'Trang IV đã lật. Ba chìa khóa, ba ổ khóa — và tay sai của Kẻ Xóa Sổ đã no nê những mảnh vụn ngươi bỏ lại.' },
+    { who: 'zero', text: 'Con quái ấy thèm những Bóng Ma hơn cả ta... như thể nó biết chúng thuộc về ai.' },
+    { who: 'whisper', text: `...${s.ghosts} lần ngươi bắt chúng ta chết thay... ${s.ghosts} lần...` },
+    { who: 'narr', glitch: true, text: 'Trang cuối cùng trắng trơn. Không có Kẻ Xóa Sổ nào đứng chờ — chỉ có những vệt tẩy, kéo dài từ dưới chân Zero.' },
+    { who: 'voice', text: s.memories >= 2
+        ? 'Người Vẽ đã gấp sổ lại ở trang này. Đừng như hắn. Trang V đang chờ: ở đó, ngươi sẽ gặp kẻ đã làm tất cả những điều này.'
+        : 'Đừng ngoái lại. Trang V đang chờ: ở đó, ngươi sẽ gặp kẻ đã làm tất cả những điều này.' }
+  ]
+};
+const LEVELS = [LEVEL1, LEVEL2, LEVEL3, LEVEL4];
+const NEXT_PAGE = { roman: 'V', title: 'Điểm Hội Tụ' };
 
 /* ------------------------------------------------------------------ *
  * 6b. AUDIO — procedural gloomy score + SFX (WebAudio, no files)
@@ -1003,6 +1207,15 @@ const AudioSys = (() => {
         case 'beatHi': tone(t, 1760, 0, 0.09, 'sine', 0.08); bell(86, t, 0.05); break;
         case 'shatter': for (let i = 0; i < 6; i++) noise(t + i * 0.05, 0.25, 'highpass', 3000 + i * 700, 0.1, 9000); [86, 89, 93].forEach((n, i) => bell(n, t + 0.1 + i * 0.09, 0.05)); break;
         case 'sync': [62, 69, 74, 78, 81].forEach((n, i) => bell(n + 12, t + 0.2 + i * 0.12, 0.08)); break;
+        case 'jam': noise(t, 0.5, 'bandpass', 2400, 0.16, 600); tone(t, 520, 90, 0.45, 'sawtooth', 0.06); noise(t + 0.05, 0.3, 'lowpass', 220, 0.2, 80); break;
+        case 'crush': noise(t, 0.3, 'lowpass', 600, 0.3, 90); for (let i = 0; i < 5; i++) noise(t + i * 0.05, 0.05, 'bandpass', 1400 + i * 300, 0.1); tone(t, 110, 40, 0.4, 'square', 0.06); break;
+        case 'swoosh': noise(t, 0.32, 'bandpass', 500, 0.05, 1600); break;
+        case 'growl': tone(t, 70, 52, 0.8, 'sawtooth', 0.08); noise(t, 0.8, 'lowpass', 300, 0.12, 120); tone(t + 0.02, 74, 49, 0.7, 'square', 0.03); break;
+        case 'glitch': for (let i = 0; i < 7; i++) tone(t + i * 0.03, 200 + Math.random() * 1800, 0, 0.03, 'square', 0.04); noise(t, 0.25, 'highpass', 5000, 0.08); break;
+        case 'chomp': noise(t, 0.12, 'lowpass', 900, 0.3, 200); noise(t + 0.13, 0.15, 'lowpass', 700, 0.25, 150); tone(t, 90, 50, 0.3, 'sawtooth', 0.07); break;
+        case 'key': [74, 78, 81, 86].forEach((n, i) => bell(n + 12, t + i * 0.08, 0.07)); noise(t, 0.2, 'highpass', 6000, 0.04); break;
+        case 'unlock': noise(t, 0.12, 'bandpass', 1800, 0.12); tone(t + 0.05, 300, 180, 0.2, 'square', 0.04); break;
+        case 'chain': for (let i = 0; i < 5; i++) noise(t + i * 0.035, 0.05, 'bandpass', 2800 + Math.random() * 1500, 0.09); tone(t, 180, 90, 0.2, 'triangle', 0.05); break;
         case 'whisper': noise(t, 1.4, 'bandpass', 700, 0.07, 1400); noise(t + 0.3, 1.0, 'bandpass', 1100, 0.04, 500); bell(61, t + 0.2, 0.04); break;
       }
     }
@@ -1089,6 +1302,15 @@ function buildWorld(L) {
   W.sync = L.sync ? { ids: L.sync.ids, win: L.sync.win, done: false, lastMis: -1, offset: 0 } : null;
   W.cores = (L.cores || []).map(c => ({ ...c, glow: 0 }));
   W.trail = []; W.mirrorSide = 0; W.mirrorN = 0;
+  // Trang IV: crushing gears, chain pendulums, the Glitch, keys and the triple lock
+  W.gears = (L.gears || []).map(gd => ({ ...gd, bite: (gd.top + gd.bottom) / 2, jam: null, jamAt: 0, spread: 0, rot: 0, warnT: 0,
+    box: { x: gd.x - gd.r * 0.8, y: gd.top, w: gd.r * 1.6, h: gd.bottom - gd.top } }));
+  W.pends = (L.pendulums || []).map(pd => ({ ...pd, th: 0, bx: pd.x, by: pd.y + pd.len, lastSide: 0 }));
+  W.monsters = (L.glitches || []).map(md => newGlitch(md));
+  W.keys = (L.keys || []).map(k => ({ ...k, got: false }));
+  W.keyCount = 0;
+  W.lock = L.lock ? { ...L.lock, open: false, t: -1, broken: 0 } : null;
+  for (const pd of W.pends) pendulumPose(pd, 0);
   { const rects = solidRects(W); for (const l of W.lasers) laserGeometry(l, rects); }
   return W;
 }
@@ -1099,6 +1321,7 @@ function condTrue(W, cond) {
   if (k === 'lever') return W.levers.find(l => l.id === id).on;
   if (k === 'flag') return !!W.flags[id];
   if (k === 'sync') return !!(W.sync && W.sync.done);
+  if (k === 'lock') return !!(W.lock && W.lock.open);
   return false;
 }
 
@@ -1280,9 +1503,16 @@ function burnGhost(gh) {
  * ------------------------------------------------------------------ */
 const nearCam = (x, y, m = 260) => x > G.cam.x - m && x < G.cam.x + VIEW_W + m && y > G.cam.y - m && y < G.cam.y + VIEW_H + m;
 const hurtBox = b => ({ x: b.x + 4, y: b.y + 6, w: b.w - 8, h: b.h - 6 });
+function riddenBy(m) {             // Zero or a replaying ghost standing on a mover
+  const p = G.player;
+  if (!p.dead && p.ground === m) return true;
+  return G.ghosts.some(gh => gh.active && gh.tag === 'mv' + m.idx && gh.x + gh.w > m.x && gh.x < m.x + m.w);
+}
 function updateMovers(dt) {
   for (const m of G.level.movers) {
-    const want = condTrue(G.level, m.cond) ? m.yOn : m.yOff, y0 = m.y;
+    let on = !m.cond || condTrue(G.level, m.cond);
+    if (m.ride) { m.rideT = riddenBy(m) ? (m.rideT || 0) + dt : 0; on = on && m.rideT > 0.2; }   // pressure piston: rises under a rider
+    const want = on ? m.yOn : m.yOff, y0 = m.y;
     m.y = approach(m.y, want, m.speed * dt); m.dy = m.y - y0;
     if (m.dy && !m.moving && nearCam(m.x, m.y)) AudioSys.play('gate');
     m.moving = m.dy !== 0;
@@ -1377,7 +1607,10 @@ function snapWorld() {
     buttons: W.buttons.map(b => ({ pressed: b.pressed, downAt: b.downAt, pressT: b.pressT, zeroOn: b.zeroOn })),
     levers: W.levers.map(l => l.on), gates: W.gates.map(gt => gt.open), movers: W.movers.map(m => m.y),
     ghosts: G.ghosts.map(gh => ({ ref: gh, st: { i: gh.i, x: gh.x, y: gh.y, phase: gh.phase, active: gh.active, tag: gh.tag, lingerT: gh.lingerT,
-      stoneT: gh.stoneT, fade: gh.fade, facing: gh.facing, anim: gh.anim, frame: gh.frame, stepped: gh.stepped, beat: gh.beat } })) };
+      stoneT: gh.stoneT, fade: gh.fade, facing: gh.facing, anim: gh.anim, frame: gh.frame, stepped: gh.stepped, beat: gh.beat } })),
+    gears: W.gears.map(gr => ({ jam: gr.jam, jamAt: gr.jamAt, spread: gr.spread, warnT: gr.warnT })),
+    monsters: W.monsters.map(glitchState),
+    seesaw: W.seesaw ? { angle: W.seesaw.angle, loaded: W.seesaw.loaded, torque: W.seesaw.torque } : null };
 }
 function restoreWorld(S) {
   const W = G.level;
@@ -1388,6 +1621,10 @@ function restoreWorld(S) {
   W.movers.forEach((m, i) => { m.y = S.movers[i]; m.dy = 0; m.moving = false; });
   G.ghosts = S.ghosts.map(({ ref, st }) => Object.assign(ref, st, { dx: 0, dy: 0 }));
   for (const sp of W.spikesW) { setSpikeState(sp); sp.e = sp.out ? 1 : 0; }
+  W.gears.forEach((gr, i) => Object.assign(gr, S.gears[i]));
+  W.monsters.forEach((m, i) => Object.assign(m, S.monsters[i]));
+  if (W.seesaw && S.seesaw) Object.assign(W.seesaw, S.seesaw);
+  for (const pd of W.pends) { pendulumPose(pd, W.clock); pd.lastSide = pd.th > 0 ? 1 : -1; }
 }
 /* the glass wall reflects Zero — a beat late, and not quite faithfully */
 function updateMirror() {
@@ -1401,6 +1638,245 @@ function updateMirror() {
     if (t) { floater(cx, p.y - 24, t, 'rgba(200,206,212,1)', 'whisper'); AudioSys.play('whisper'); }
   }
   if (onWalk && side) W.mirrorSide = side;
+}
+
+/* ------------------------------------------------------------------ *
+ * 8d. TRANG IV OBJECTS — crushing gears, chain pendulums, the Glitch, keys
+ * ------------------------------------------------------------------ */
+function recordFrame() {
+  const W = G.level, p = G.player, S = W.seesaw, E = W.elevator;
+  G.rec.frames.push([p.x, p.y, p.facing, ANIM_CODE[p.anim] || 0, p.frame,
+    S && (p.ground === S || (p.standStone && p.standStone.ground === S)) ? 'seesaw' : E && p.ground === E ? 'elevator'
+      : p.ground && p.ground.kind === 'mover' ? 'mv' + p.ground.idx : null]);
+}
+/* where each gear's centre sits: meshed across the corridor (spread 0) or pried into the rock (spread 1) */
+function gearCenters(gr) {
+  const k = gr.spread, R = gr.r;
+  return { top: lerp(gr.bite - R + 6, gr.top - 2 - R, k), bot: lerp(gr.bite + R - 6, gr.bottom + 2 + R, k) };
+}
+function jamGear(gr, gh) {
+  const W = G.level, L = W.L;
+  gr.jam = gh; gr.jamAt = W.clock; gr.warnT = 0;
+  gh.phase = 'jam'; gh.tag = null; gh.x = gr.x - gh.w / 2; gh.y = gr.bottom - gh.h; gh.anim = 'fall'; gh.frame = 0;
+  if (nearCam(gr.x, gr.bite)) AudioSys.play('jam');
+  G.shake = Math.max(G.shake || 0, 0.25);
+  for (let i = 0; i < 22; i++) addParticle(gr.x + (Math.random() - .5) * 30, gr.bite + (Math.random() - .5) * 60, (Math.random() - .5) * 220, -60 - Math.random() * 160, 0.7, 2 + Math.random() * 2.5, i % 3 ? 'rgba(20,18,16,1)' : 'rgba(108,117,125,1)', 700);
+  if (L.events && L.events.firstJam && !W.events.firstJam) { W.events.firstJam = true; say(SPEAKER.voice, L.events.firstJam, 'voice', 5); }
+}
+function crushGhost(gr, gh) {
+  const W = G.level, L = W.L;
+  gr.jam = null;
+  gh.phase = 'fade'; gh.active = false; gh.tag = null; gh.fade = 0.45;
+  if (nearCam(gr.x, gr.bite)) AudioSys.play('crush');
+  G.shake = Math.max(G.shake || 0, 0.2);
+  for (let i = 0; i < 30; i++) addParticle(gr.x + (Math.random() - .5) * 24, gr.bite + (Math.random() - .5) * 50, (Math.random() - .5) * 300, -80 - Math.random() * 200, 0.8, 2 + Math.random() * 3, i % 2 ? 'rgba(14,12,10,1)' : 'rgba(108,117,125,1)', 800);
+  W.crushes = (W.crushes || 0) + 1;
+  if (L.crushWhisper && W.crushes <= 2) floater(gr.x, gr.top - 14, L.crushWhisper, 'rgba(200,206,212,1)', 'whisper');
+  abandonGhost(gh);
+}
+/* crushing gears: a jam lasts exactly JAM_TIME on the fixed-step clock */
+function updateGears(dt) {
+  const W = G.level, p = G.player; if (!W.gears.length) return;
+  for (const gr of W.gears) {
+    if (gr.jam) {
+      const gh = gr.jam, left = JAM_TIME - (W.clock - gr.jamAt);
+      if (gh.phase !== 'jam' || !G.ghosts.includes(gh)) gr.jam = null;             // its ghost was evicted
+      else if (left <= 1e-9) crushGhost(gr, gh);
+      else if (left <= GEAR_WARN) { gr.warnT += dt; if (gr.warnT >= 0.25) { gr.warnT -= 0.25; if (nearCam(gr.x, gr.bite)) AudioSys.play('rattle'); } }
+    }
+    gr.spread = approach(gr.spread, gr.jam ? 1 : 0, dt / (gr.jam ? GEAR_OPEN : GEAR_SHUT));
+    if (gr.jam) { if (Math.random() < dt * 18) addParticle(gr.x + (Math.random() - .5) * 40, gr.bite - 20 + (Math.random() - .5) * 40, (Math.random() - .5) * 30, -40 - Math.random() * 40, 1.1, 3 + Math.random() * 3, 'rgba(60,56,52,.55)', -40); continue; }
+    gr.rot += gr.spin * dt;
+    for (const gh of G.ghosts) if (gh.active && gh.phase === 'play' && overlap(hurtBox(gh), gr.box)) { jamGear(gr, gh); break; }
+    if (gr.jam || p.dead || G.complete || !overlap(hurtBox(p), gr.box)) continue;
+    if (G.rec) {          // ran into the bite while recording: the recording ends here, the ghost will jam it
+      recordFrame(); finishRecording();
+      floater(p.x + p.w / 2, p.y - 30, 'Bóng Ma sẽ lao vào kẽ răng!', COL.teal);
+      return;
+    }
+    killPlayer(false, 'gear');
+    burst(p.x + p.w / 2, p.y + p.h / 2, 26, COL.red, 240, 0.6);
+  }
+}
+function pendulumPose(pd, clock) {
+  pd.th = pd.amp * Math.sin(2 * Math.PI * (clock + pd.offset) / pd.period);
+  pd.bx = pd.x + pd.len * Math.sin(pd.th); pd.by = pd.y + pd.len * Math.cos(pd.th);
+}
+function circleHits(cx, cy, r, b) { const nx = clamp(cx, b.x, b.x + b.w), ny = clamp(cy, b.y, b.y + b.h); return (nx - cx) * (nx - cx) + (ny - cy) * (ny - cy) < r * r; }
+/* spiked balls on chains: lethal to Zero; ghosts are only ink of the past — the balls pass through them */
+function updatePendulums() {
+  const W = G.level, p = G.player; if (!W.pends.length) return;
+  for (const pd of W.pends) {
+    pendulumPose(pd, W.clock);
+    const side = pd.th > 0 ? 1 : -1;
+    if (side !== pd.lastSide && pd.lastSide && !p.dead && Math.abs(pd.x - p.x) < 420 && Math.abs(pd.by - p.y) < 300) AudioSys.play('swoosh');
+    pd.lastSide = side;
+    if (!p.dead && !G.complete && circleHits(pd.bx, pd.by, pd.r, hurtBox(p))) {
+      killPlayer(false, 'mace'); burst(p.x + p.w / 2, p.y + p.h / 2, 22, COL.red, 220, 0.5); G.shake = 0.3;
+    }
+  }
+}
+/* ---------- the Glitch ---------- */
+function newGlitch(md) {
+  const m = { ...md, kind: 'glitch', w: GLITCH.w, h: GLITCH.h, home: { x: md.x, y: md.y },
+    arenaR: md.arena.map(([x, y, w, h]) => ({ x, y, w, h })), wallR: (md.walls || []).map(([x, y, w, h]) => ({ x, y, w, h })), flick: 0 };
+  resetGlitch(m); return m;
+}
+function resetGlitch(m) {
+  Object.assign(m, { x: m.home.x - m.w / 2, y: m.home.y - m.h, vx: 0, vy: 0, facing: -1, grounded: true, state: 'patrol', t: 0,
+    target: null, last: null, dest: null, pounceCD: 0, pouncing: false, stuck: 0, lastX: m.home.x - m.w / 2, dir: -1 });
+}
+const GLITCH_KEYS = ['x', 'y', 'vx', 'vy', 'facing', 'grounded', 'state', 't', 'target', 'last', 'dest', 'pounceCD', 'pouncing', 'stuck', 'lastX', 'dir'];
+const glitchState = m => { const o = {}; for (const k of GLITCH_KEYS) o[k] = m[k]; return o; };
+const centerOf = o => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 });
+const dist2 = (a, b) => { const A = centerOf(a), B = centerOf(b); return (A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y); };
+function inArena(m, o) { const c = centerOf(o); return m.arenaR.some(r => c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h); }
+/* every drop of ink inside its torn page; it smells the ones that move */
+function glitchPrey(m) {
+  const p = G.player, out = [];
+  if (!p.dead && inArena(m, p)) out.push({ o: p, moving: Math.abs(p.vx) > 20 || !p.grounded });
+  for (const gh of G.ghosts) if (gh.active && gh.phase !== 'jam' && inArena(m, gh))
+    out.push({ o: gh, moving: gh.phase === 'play' && Math.abs(gh.dx) + Math.abs(gh.dy) > 0.05 });
+  return out;
+}
+function preyValid(m, o) {
+  if (!o) return false;
+  if (o === G.player) return !o.dead && inArena(m, o);
+  return o.active && o.phase !== 'jam' && G.ghosts.includes(o) && inArena(m, o);
+}
+function glitchSet(m, st) { m.state = st; m.t = 0; m.stuck = 0; }
+/* a spot to blink to: on the floor under (tx, feetY), as far toward tx as blinkMax allows */
+function findBlink(m, tx, feetY) {
+  const W = G.level, rects = solidRects(W).concat(m.wallR), mcx = m.x + m.w / 2;
+  const s = Math.sign(tx - mcx) || 1, reach = Math.min(Math.abs(tx - mcx), GLITCH.blinkMax);
+  for (let d = reach; d >= -GLITCH.blinkMax * 0.5; d -= 20) {
+    const cx = mcx + s * d, box = { x: cx - m.w / 2, y: feetY - m.h, w: m.w, h: m.h };
+    if (!inArena(m, box) || rects.some(r => overlap(box, r))) continue;
+    if (!rects.some(r => Math.abs(r.y - feetY) < 1 && r.x < box.x + box.w - 8 && r.x + r.w > box.x + 8)) continue;
+    return { x: box.x, y: box.y };
+  }
+  return null;
+}
+/* the floor under a body (top of the first solid below its feet) */
+function floorUnder(o) {
+  const rects = solidRects(G.level), feet = o.y + o.h; let best = null;
+  for (const r of rects) if (r.x < o.x + o.w - 4 && r.x + r.w > o.x + 4 && r.y >= feet - 1 && (best === null || r.y < best)) best = r.y;
+  return best;
+}
+function devour(m, gh) {
+  const W = G.level, L = W.L;
+  gh.phase = 'fade'; gh.active = false; gh.tag = null; gh.fade = 0.45;
+  AudioSys.play('chomp'); G.shake = Math.max(G.shake || 0, 0.2);
+  for (let i = 0; i < 26; i++) addParticle(gh.x + Math.random() * gh.w, gh.y + Math.random() * gh.h, (Math.random() - .5) * 240, -60 - Math.random() * 160, 0.8, 2 + Math.random() * 2.5, i % 3 ? 'rgba(108,117,125,1)' : COL.red, 700);
+  if (L.eatWhisper) floater(gh.x + gh.w / 2, gh.y - 18, L.eatWhisper, 'rgba(230,170,170,1)', 'whisper');
+  abandonGhost(gh);
+  if (L.events && L.events.ghostEaten && !W.events.ghostEaten) { W.events.ghostEaten = true; say(SPEAKER.voice, L.events.ghostEaten, 'voice', 4); }
+  m.target = null; glitchSet(m, 'feed'); m.vx = 0; W.lastEatAt = W.clock;
+}
+function updateGlitch(dt) { for (const m of G.level.monsters) stepGlitch(m, dt); }
+function stepGlitch(m, dt) {
+  const W = G.level, L = W.L, p = G.player, C = GLITCH;
+  m.t += dt; m.pounceCD = Math.max(0, m.pounceCD - dt); m.flick = Math.max(0, m.flick - dt);
+  if (Math.random() < dt * 0.4) m.flick = 0.1;                     // visual only
+  // keep / lose / pick a target
+  if (m.target && !preyValid(m, m.target)) { m.target = null; if (m.state === 'chase' || m.state === 'charge' || m.state === 'recover') glitchSet(m, m.last ? 'scent' : 'sniff'); }
+  if (m.state !== 'charge' && m.state !== 'feed') {
+    let best = null, bd = Infinity;
+    for (const q of glitchPrey(m)) { const d = dist2(m, q.o); if ((q.moving || d < 140 * 140) && d < bd) { bd = d; best = q.o; } }
+    if (best && best !== m.target && (!m.target || bd < 0.25 * dist2(m, m.target))) {      // switch only to something twice as close
+      const fresh = !m.target; m.target = best;
+      if (m.state !== 'recover') glitchSet(m, 'chase');
+      if (fresh) { if (nearCam(m.x, m.y, 400)) AudioSys.play('growl'); m.flick = 0.25;
+        if (best === p && L.events && L.events.glitchWake && !W.events.glitchWake) { W.events.glitchWake = true; say(SPEAKER.voice, L.events.glitchWake, 'voice', 2.5); } }
+    }
+  }
+  if (m.target) m.last = centerOf(m.target);
+  // behaviour → wanted horizontal speed
+  const mcx = m.x + m.w / 2; let want = 0;
+  switch (m.state) {
+    case 'patrol': {
+      const away = Math.abs(m.y + m.h - m.home.y) > 40;
+      if (away && m.grounded && m.t > 0.8) { const d = findBlink(m, m.home.x, m.home.y); if (d) { m.dest = d; glitchSet(m, 'charge'); break; } }
+      if (mcx < m.patrol[0]) m.dir = 1; else if (mcx > m.patrol[1]) m.dir = -1;
+      if (m.stuck > C.stuckT) { m.dir = -m.dir; m.stuck = 0; }
+      want = m.dir * C.patrol; break;
+    }
+    case 'chase': {
+      if (!m.target) { glitchSet(m, 'sniff'); break; }
+      const T = m.target, tc = centerOf(T), dx = tc.x - mcx, feetT = T.y + T.h, feetM = m.y + m.h;
+      want = Math.abs(dx) > 4 ? Math.sign(dx) * C.chase : 0;
+      if (m.grounded && !m.pouncing) {
+        if (m.pounceCD <= 0 && Math.abs(dx) < C.pounceR && Math.abs(tc.y - (m.y + m.h / 2)) < 80) {
+          m.vy = -560; m.vx = Math.sign(dx || m.facing) * 380; m.pouncing = true; m.grounded = false; m.pounceCD = C.pounceCD;
+          if (nearCam(m.x, m.y)) AudioSys.play('growl');
+        } else if ((Math.abs(feetT - feetM) > 60 && (Math.abs(dx) < 40 || m.stuck > C.stuckT)) || (m.stuck > C.stuckT && Math.abs(dx) > 30)) {
+          const fy = floorUnder(T), d = fy != null ? findBlink(m, tc.x, fy) : null;
+          if (d) { m.dest = d; glitchSet(m, 'charge'); want = 0; }
+        }
+      }
+      break;
+    }
+    case 'charge':
+      if (m.t >= C.charge) {
+        const box = { x: m.dest.x, y: m.dest.y, w: m.w, h: m.h };
+        if (!solidRects(W).concat(m.wallR).some(r => overlap(box, r))) {
+          for (let i = 0; i < 18; i++) addParticle(mcx + (Math.random() - .5) * 40, m.y + Math.random() * m.h, (Math.random() - .5) * 120, -40 - Math.random() * 80, 0.5, 2 + Math.random() * 2, i % 2 ? COL.red : '#0d0b0b', 300);
+          m.x = box.x; m.y = box.y; m.vx = 0; m.vy = 0; m.grounded = true; m.lastX = m.x;
+          if (nearCam(m.x, m.y, 400)) AudioSys.play('glitch');
+        }
+        m.dest = null; glitchSet(m, 'recover');
+      }
+      break;
+    case 'recover': if (m.t >= C.recover) glitchSet(m, m.target ? 'chase' : 'sniff'); break;
+    case 'feed': if (m.t >= C.feed) glitchSet(m, 'sniff'); break;
+    case 'scent': {
+      const dx = m.last ? m.last.x - mcx : 0; want = Math.abs(dx) > 12 ? Math.sign(dx) * 150 : 0;
+      if (!want || m.t > 2.5 || m.stuck > C.stuckT) glitchSet(m, 'sniff'); break;
+    }
+    case 'sniff': if (m.t >= C.sniff) { m.last = null; glitchSet(m, 'patrol'); } break;
+  }
+  // body
+  if (m.pouncing && !m.grounded) want = m.vx; else m.vx = approach(m.vx, want, C.accel * dt);
+  if (m.state === 'charge' || m.state === 'recover' || m.state === 'feed') m.vx = approach(m.vx, 0, C.accel * 2 * dt);
+  m.vy = Math.min(m.vy + PHYS.G * dt, PHYS.MAXFALL);
+  const rects = solidRects(W).concat(m.wallR), x0 = m.x;
+  m.x += m.vx * dt;
+  for (const r of rects) if (overlap(m, r)) { m.x = m.vx > 0 ? r.x - m.w : r.x + r.w; m.vx = 0; }
+  m.y += m.vy * dt; const wasG = m.grounded; m.grounded = false;
+  for (const r of rects) if (overlap(m, r)) { if (m.vy > 0) { m.y = r.y - m.h; m.grounded = true; } else m.y = r.y + r.h; m.vy = 0; }
+  if (m.grounded) m.pouncing = false;
+  if (m.grounded && !wasG && nearCam(m.x, m.y)) splash(m.x + m.w / 2, m.y + m.h, 6, '#0d0b0b');
+  m.stuck = Math.abs(want) > 1 && Math.abs(m.x - x0) < 0.3 * Math.abs(want) * dt ? m.stuck + dt : 0;
+  if (Math.abs(m.vx) > 5) m.facing = Math.sign(m.vx);
+  else if (m.target) m.facing = Math.sign(centerOf(m.target).x - (m.x + m.w / 2)) || m.facing;
+  // claws
+  if (m.state === 'charge' || m.state === 'feed') return;
+  const cb = { x: m.x + 8, y: m.y + 12, w: m.w - 16, h: m.h - 12 };
+  if (!p.dead && !G.complete && overlap(cb, hurtBox(p))) { killPlayer(false, 'glitch'); burst(p.x + p.w / 2, p.y + p.h / 2, 24, COL.red, 220, 0.6); m.target = null; glitchSet(m, 'feed'); return; }
+  for (const gh of G.ghosts) if (gh.active && gh.phase !== 'jam' && overlap(cb, hurtBox(gh))) { devour(m, gh); return; }
+}
+/* keys and the triple lock on the exit */
+function updateKeysAndLock(dt) {
+  const W = G.level, L = W.L, p = G.player;
+  if (!p.dead) for (const k of W.keys) {
+    if (k.got || !overlap(p, { x: k.x - 16, y: k.y - 22, w: 32, h: 44 })) continue;
+    k.got = true; W.keyCount++; AudioSys.play('key'); burst(k.x, k.y, 26, COL.teal, 150, 0.8);
+    floater(k.x, k.y - 40, `Chìa khóa ${W.keyCount}/${W.keys.length}`, COL.teal);
+    const ev = 'key' + k.id; if (L.events && L.events[ev] && !W.events[ev]) { W.events[ev] = true; say(SPEAKER.voice, L.events[ev], 'voice', 3.5); }
+  }
+  const Lk = W.lock; if (!Lk || Lk.open) return;
+  if (Lk.t < 0 && W.keyCount >= Lk.need && !p.dead && Math.abs(p.x + p.w / 2 - W.door.x) < 90 && p.y + p.h > W.door.y - 140) { Lk.t = 0; AudioSys.play('unlock'); }
+  if (Lk.t < 0) return;
+  Lk.t += dt;
+  while (Lk.broken < Math.min(Lk.need, Math.floor(Lk.t / 0.4))) {
+    Lk.broken++; AudioSys.play('chain'); G.shake = Math.max(G.shake || 0, 0.15);
+    for (let i = 0; i < 14; i++) addParticle(W.door.x + (Math.random() - .5) * 50, W.door.y - 30 - Lk.broken * 12, (Math.random() - .5) * 200, -80 - Math.random() * 120, 0.8, 2 + Math.random() * 2, i % 2 ? '#8d877c' : COL.teal, 800);
+  }
+  if (Lk.t >= Lk.need * 0.4 + 0.3) {
+    Lk.open = true; AudioSys.play('sync'); burst(W.door.x, W.door.y - 40, 40, COL.teal, 200, 1);
+    floater(W.door.x, W.door.y - 110, 'Cổng Phong Ấn đã mở!');
+    if (L.events && L.events.unlock && !W.events.unlock) { W.events.unlock = true; say(SPEAKER.voice, L.events.unlock, 'voice', 4); }
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -1481,6 +1957,8 @@ function updateGhosts(dt) {
         for (let i = 0; i < 18; i++) addParticle(gh.x + Math.random() * gh.w, gh.y + Math.random() * gh.h, (Math.random() - .5) * 80, -20 - Math.random() * 60, 0.9, 2 + Math.random() * 2.5, 'rgba(84,86,90,1)', 800);
         abandonGhost(gh);
       }
+    } else if (gh.phase === 'jam') {
+      /* wedged in the gears: held there until they bite again (updateGears) */
     } else gh.fade -= dt;
     gh.dx = gh.x - px; gh.dy = gh.y - py;
   }
@@ -1525,8 +2003,9 @@ function killPlayer(manual, cause) {
   const p = G.player; if (p.dead) return;
   if (G.rec) G.rec = null;
   p.dead = true; p.deadT = 0; p.vx = 0; p.vy = 0; p.cause = cause || null;
-  if (!manual) { AudioSys.play(cause === 'laser' || cause === 'paradox' ? 'zap' : 'death'); if (cause === 'laser' || cause === 'paradox') AudioSys.play('death');
-    G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, cause === 'ink' || cause === 'laser' || cause === 'paradox' ? 30 : 10, COL.red); }
+  if (!manual) { const zap = cause === 'laser' || cause === 'paradox';
+    AudioSys.play(zap ? 'zap' : cause === 'gear' ? 'crush' : cause === 'glitch' ? 'chomp' : 'death'); if (zap || cause === 'gear' || cause === 'glitch' || cause === 'mace') AudioSys.play('death');
+    G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, ['ink', 'laser', 'paradox', 'gear', 'mace', 'glitch'].includes(cause) ? 30 : 10, COL.red); }
   else p.deadT = 0.5;
 }
 function respawnPlayer() {
@@ -1534,6 +2013,8 @@ function respawnPlayer() {
   for (const gh of G.ghosts) if (gh.phase !== 'fade') abandonGhost(gh);
   G.ghosts = []; G.rec = null;
   resetStones();
+  for (const gr of G.level.gears) gr.jam = null;
+  for (const m of G.level.monsters) resetGlitch(m);
   Object.assign(p, newPlayer(r.x, r.y)); p.smearT = 0.2; AudioSys.play('respawn');
   burst(r.x, r.y - 20, 18, COL.teal, 120, 0.6);
 }
@@ -1620,6 +2101,9 @@ function updatePlay(dt) {
   updateFalls(dt);
   updateTraps(dt);
   updateMirror();
+  updateGears(dt);
+  updatePendulums();
+  updateGlitch(dt);
 
   // standing on a petrified ghost: it speaks
   if (!p.dead && p.grounded && p.ground && p.ground.kind === 'ghost' && p.ground.phase === 'stone' && !p.ground.stepped) {
@@ -1630,9 +2114,7 @@ function updatePlay(dt) {
   // --- recording capture ---
   if (G.rec && !p.dead) {
     G.rec.t += dt;
-    G.rec.frames.push([p.x, p.y, p.facing, ANIM_CODE[p.anim] || 0, p.frame,
-      S && (p.ground === S || (p.standStone && p.standStone.ground === S)) ? 'seesaw' : E && p.ground === E ? 'elevator'
-        : p.ground && p.ground.kind === 'mover' ? 'mv' + p.ground.idx : null]);
+    recordFrame();
     if (G.rec.t >= REC_MAX) finishRecording();
   }
 
@@ -1656,6 +2138,7 @@ function updatePlay(dt) {
       if (tr.done) continue; const [x, y, w, h] = tr.rect;
       if (overlap(p, { x, y, w, h })) { tr.done = true; say(tr.speaker, tr.text); }
     }
+    updateKeysAndLock(dt);
     for (const m of W.memories) {         // torn notes of the Artist
       if (m.got || !overlap(p, { x: m.x - 16, y: m.y - 16, w: 32, h: 32 })) continue;
       m.got = true; G.stats.memories++; AudioSys.play('memory');
@@ -1810,6 +2293,8 @@ function renderPlay(g) {
   for (const sp of W.spikesW) drawSpikeSlot(g, sp);
   if (W.glass.length) drawGlass(g, W);
   for (const l of W.lasers) drawTurret(g, l);
+  for (const gr of W.gears) if (nearCam(gr.x, gr.bite, 200)) { drawGearHousing(g, gr); drawGear(g, gr); }
+  for (const pd of W.pends) if (nearCam(pd.x, pd.y + pd.len / 2, 300)) drawPendulum(g, pd);
 
   // ink stains where ghosts were left behind
   for (const st of W.stains) {
@@ -1838,6 +2323,8 @@ function renderPlay(g) {
 
   // memory scraps
   for (const m of W.memories) if (!m.got) drawMemoryScrap(g, m);
+  for (const k of W.keys) if (!k.got) drawKey(g, k.x, k.y + Math.sin(G.t * 2.4 + k.id) * 3, 1);
+  if (W.lock) drawLock(g, W);
   // the abandoned ones keep watching
   for (const w of W.watchers) {
     const f = p.x + p.w / 2 >= w.x ? 1 : -1;
@@ -1860,13 +2347,14 @@ function renderPlay(g) {
   }
 
   drawReflection(g, W);
+  for (const m of W.monsters) if (nearCam(m.x, m.y, 200)) drawGlitch(g, m);
   // ghosts
   for (const gh of G.ghosts) {
     if (gh.phase === 'stone') { drawPetrified(g, gh); continue; }
-    const a = gh.phase === 'play' ? 0.78 : gh.phase === 'linger' ? 0.78 - gh.lingerT * 0.15 : 0.6 * Math.max(0, gh.fade / 0.45);
-    const shiver = gh.phase === 'linger' ? Math.sin(G.t * 40) * 0.8 : 0;
+    const a = gh.phase === 'play' || gh.phase === 'jam' ? 0.78 : gh.phase === 'linger' ? 0.78 - gh.lingerT * 0.15 : 0.6 * Math.max(0, gh.fade / 0.45);
+    const shiver = gh.phase === 'linger' ? Math.sin(G.t * 40) * 0.8 : gh.phase === 'jam' ? Math.sin(G.t * 55) * 1.6 : 0;
     drawCharacter(g, 'ghost', gh.x + gh.w / 2 + shiver, gh.y + gh.h, gh.anim, gh.frame, gh.facing, a, 1, G.t + gh.i * 0.01);
-    if (gh.active) {   // remaining time bar
+    if (gh.active && gh.phase !== 'jam') {   // remaining time bar
       const rem = 1 - gh.i / gh.frames.length;
       g.fillStyle = 'rgba(108,117,125,.35)'; g.fillRect(gh.x - 2, gh.y - 18, gh.w + 4, 3);
       g.fillStyle = 'rgba(108,117,125,.95)'; g.fillRect(gh.x - 2, gh.y - 18, (gh.w + 4) * rem, 3);
@@ -1888,6 +2376,7 @@ function renderPlay(g) {
   // ink falls in front of everything they pour over
   for (const f of W.falls) drawFall(g, f);
   for (const l of W.lasers) drawBeam(g, l);
+  for (const gr of W.gears) if (gr.jam) drawJamTimer(g, gr);
 
   // player
   if (!p.dead) {
@@ -1943,6 +2432,11 @@ function renderPlay(g) {
   for (const sp of W.spikesW) if (sp.e > 0.05) lights.push([sp.x + sp.dir * sp.len * sp.e * 0.5, sp.y + sp.h / 2, 80, 0.4]);
   for (const c of W.cores) lights.push([c.x, c.y, 80 + c.glow * 120, 0.45 + c.glow * 0.45]);
   for (const m of W.movers) if (m.moving) lights.push([m.x + m.w / 2, m.y, 110, 0.5]);
+  for (const gr of W.gears) if (nearCam(gr.x, gr.bite)) lights.push([gr.x, gr.bite, gr.jam ? 150 : 90, gr.jam ? 0.6 : 0.35]);
+  for (const pd of W.pends) if (nearCam(pd.bx, pd.by)) lights.push([pd.bx, pd.by, 70, 0.3]);
+  for (const m of W.monsters) if (nearCam(m.x, m.y)) lights.push([m.x + m.w / 2, m.y + 18, m.state === 'chase' ? 120 : 80, 0.55]);
+  for (const k of W.keys) if (!k.got) lights.push([k.x, k.y, 140, 0.8]);
+  if (W.lock && !W.lock.open) lights.push([W.door.x, W.door.y - 40, 110, 0.5]);
   for (const m of W.memories) if (!m.got) lights.push([m.x, m.y, 150, 0.75]);
   for (const gh of G.ghosts) if (gh.phase === 'linger') lights.push([gh.x + gh.w / 2, gh.y + 10, 110, 0.5]);
   drawLighting(g, camX, camY, lights);
@@ -1956,6 +2450,16 @@ function renderPlay(g) {
     gr.addColorStop(0, 'rgba(230,57,70,.12)'); gr.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = gr; g.fillRect(x - camX - 60, sy - 75 - camY, 120, 120); }
   for (const l of W.lasers) if (l.live && l.box) drawBeamGlow(g, l, camX, camY);
   for (const c of W.cores) if (c.glow > 0.02) tealGlow(g, c.x - camX, c.y - camY, 50 + c.glow * 40, 0.1 + c.glow * 0.16);
+  for (const k of W.keys) if (!k.got) tealGlow(g, k.x - camX, k.y - camY, 46, 0.16);
+  for (const m of W.monsters) if (nearCam(m.x, m.y)) {             // the red eyes
+    const ex = m.x + m.w / 2 - camX + m.facing * 3, ey = m.y + 16 - camY, gr = g.createRadialGradient(ex, ey, 0, ex, ey, 46);
+    gr.addColorStop(0, `rgba(255,40,50,${m.state === 'chase' ? 0.3 : 0.16})`); gr.addColorStop(1, 'rgba(255,40,50,0)'); g.fillStyle = gr; g.fillRect(ex - 46, ey - 46, 92, 92);
+    if (m.state === 'charge' && m.dest) { const dx = m.dest.x + m.w / 2 - camX, dy = m.dest.y + 30 - camY, g2 = g.createRadialGradient(dx, dy, 0, dx, dy, 60);
+      g2.addColorStop(0, 'rgba(255,40,50,.22)'); g2.addColorStop(1, 'rgba(255,40,50,0)'); g.fillStyle = g2; g.fillRect(dx - 60, dy - 60, 120, 120); }
+  }
+  for (const gr of W.gears) if (gr.jam && JAM_TIME - (W.clock - gr.jamAt) < GEAR_WARN) {
+    const x = gr.x - camX, y = gr.bite - camY, g2 = g.createRadialGradient(x, y, 0, x, y, 90);
+    g2.addColorStop(0, `rgba(230,57,70,${0.12 + 0.1 * (Math.sin(G.t * 30) > 0 ? 1 : 0)})`); g2.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = g2; g.fillRect(x - 90, y - 90, 180, 180); }
   for (const f of W.falls) if (f.head - f.tail > 4) {
     const y0 = f.tail - camY, y1 = f.head - camY, gr = g.createLinearGradient(f.x - camX - 50, 0, f.x - camX + 50, 0);
     gr.addColorStop(0, 'rgba(230,57,70,0)'); gr.addColorStop(0.5, 'rgba(230,57,70,.13)'); gr.addColorStop(1, 'rgba(230,57,70,0)');
@@ -2234,6 +2738,13 @@ function drawGlass(g, W) {
   for (const r of W.glass) drawGlassPane(g, r.x, r.y, r.w, r.h);
 }
 function drawMoverRig(g, m) {
+  if (m.hydraulic) {                     // a piston rod rising out of the floor
+    const y0 = m.y + 18, y1 = m.yOff + 40, cx = m.x + m.w / 2;
+    g.save(); g.fillStyle = '#2b2622'; g.fillRect(cx - 16, m.yOff + 10, 32, 30);
+    const gr = g.createLinearGradient(cx - 11, 0, cx + 11, 0); gr.addColorStop(0, '#4a443e'); gr.addColorStop(0.45, '#9a9186'); gr.addColorStop(1, '#3a3531');
+    g.fillStyle = gr; g.fillRect(cx - 11, y0, 22, y1 - y0); g.strokeStyle = COL.ink; g.lineWidth = 2; g.strokeRect(cx - 11, y0, 22, y1 - y0);
+    g.restore(); return;
+  }
   g.save(); g.strokeStyle = 'rgba(28,24,20,.9)'; g.lineWidth = 2; g.setLineDash([5, 3]);
   for (const x of [m.x + 12, m.x + m.w - 12]) { g.beginPath(); g.moveTo(x, m.chainTop); g.lineTo(x, m.y); g.stroke(); }
   g.restore();
@@ -2242,7 +2753,7 @@ function drawMover(g, m) {
   g.save(); g.strokeStyle = COL.ink; g.fillStyle = '#4a3f35'; g.lineWidth = 2.5;
   g.fillRect(m.x, m.y, m.w, 18); g.strokeRect(m.x, m.y, m.w, 18);
   g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 1; for (let x = m.x + 20; x < m.x + m.w; x += 20) { g.beginPath(); g.moveTo(x, m.y + 2); g.lineTo(x, m.y + 16); g.stroke(); }
-  g.fillStyle = condTrue(G.level, m.cond) ? COL.teal : '#8d877c'; g.fillRect(m.x + 4, m.y + 2, m.w - 8, 3);
+  g.fillStyle = (m.cond ? condTrue(G.level, m.cond) : true) && (!m.ride || m.rideT > 0.2) ? COL.teal : '#8d877c'; g.fillRect(m.x + 4, m.y + 2, m.w - 8, 3);
   g.fillStyle = '#2b2622'; for (const x of [m.x + 12, m.x + m.w - 12]) { g.beginPath(); g.arc(x, m.y, 3.5, 0, 7); g.fill(); }
   g.restore();
 }
@@ -2266,6 +2777,114 @@ function drawReflection(g, W) {
   drawCharacter(g, 'ghost', mx, f.y + BODY_H, f.anim, f.frame, -f.facing, a, 1, G.t);
   g.save(); g.globalAlpha = a * 1.6; g.fillStyle = COL.red;
   for (const dx of [-4, 4]) { g.beginPath(); g.arc(mx + dx - f.facing * 3, f.y + 14, 1.3, 0, 7); g.fill(); }
+  g.restore();
+}
+/* ---------- Trang IV drawables ---------- */
+function drawGearHousing(g, gr) {        // dark slots in the rock the gears are pried back into
+  const R = gr.r + 6;
+  g.save(); g.fillStyle = '#0c0a09'; g.strokeStyle = COL.ink; g.lineWidth = 2;
+  for (const [y, h] of [[gr.top - 2 * gr.r - 8, 2 * gr.r + 8], [gr.bottom, gr.r + 40]]) { g.fillRect(gr.x - R, y, 2 * R, h); g.strokeRect(gr.x - R, y, 2 * R, h); }
+  g.restore();
+}
+function drawGear(g, gr) {
+  const A = ART.gear; if (!A) return;
+  const c = gearCenters(gr), left = gr.jam ? JAM_TIME - (G.level.clock - gr.jamAt) : 9;
+  const sh = left < GEAR_WARN ? Math.sin(G.t * 70) * 2.4 : gr.jam ? Math.sin(G.t * 40) * 0.6 : 0;
+  g.save(); g.beginPath(); g.rect(gr.x - gr.r - 8, gr.top - 2 * gr.r - 8, 2 * gr.r + 16, gr.bottom + gr.r + 40 - (gr.top - 2 * gr.r - 8)); g.clip();
+  for (const [cy, rot] of [[c.top, gr.rot], [c.bot, -gr.rot + Math.PI / 16]]) {
+    g.save(); g.translate(gr.x + sh, cy); g.rotate(rot); g.drawImage(A.c, -A.w / 2, -A.h / 2, A.w, A.h); g.restore();
+  }
+  g.restore();
+  // axles bolted into the rock
+  g.save(); g.fillStyle = '#2b2622'; g.strokeStyle = COL.ink; g.lineWidth = 1.5;
+  for (const cy of [c.top, c.bot]) { g.beginPath(); g.arc(gr.x + sh, cy, 7, 0, 7); g.fill(); g.stroke(); }
+  if (!gr.jam) {                        // a red hairline across the bite: deadly
+    g.strokeStyle = 'rgba(230,57,70,.35)'; g.lineWidth = 1.5; g.setLineDash([3, 5]);
+    g.beginPath(); g.moveTo(gr.x - gr.r * 0.8, gr.top + 2); g.lineTo(gr.x - gr.r * 0.8, gr.bottom - 2); g.moveTo(gr.x + gr.r * 0.8, gr.top + 2); g.lineTo(gr.x + gr.r * 0.8, gr.bottom - 2); g.stroke();
+  }
+  g.restore();
+}
+/* the 4-second countdown over a jam */
+function drawJamTimer(g, gr) {
+  const left = Math.max(0, JAM_TIME - (G.level.clock - gr.jamAt)), k = left / JAM_TIME, x = gr.x, y = gr.top - 22, warn = left < GEAR_WARN;
+  g.save(); g.lineWidth = 4;
+  g.fillStyle = 'rgba(12,10,9,.75)'; g.beginPath(); g.arc(x, y, 17, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(200,190,175,.25)'; g.beginPath(); g.arc(x, y, 14, 0, 7); g.stroke();
+  g.strokeStyle = warn ? (Math.sin(G.t * 30) > 0 ? COL.red : '#ff9a9a') : COL.teal;
+  g.beginPath(); g.arc(x, y, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); g.stroke();
+  g.fillStyle = warn ? '#ffb0b0' : '#e6dccb'; g.font = `bold 13px ${FONT}`; g.textAlign = 'center'; g.fillText(left.toFixed(1), x, y + 4.5);
+  g.restore();
+}
+function drawPendulum(g, pd) {
+  const M = ART.mace; if (!M) return;
+  g.save();
+  g.fillStyle = '#2b2622'; g.strokeStyle = COL.ink; g.lineWidth = 1.5;
+  g.fillRect(pd.x - 14, pd.y - 6, 28, 10); g.strokeRect(pd.x - 14, pd.y - 6, 28, 10);
+  g.beginPath(); g.arc(pd.x, pd.y, 4, 0, 7); g.fill();
+  // chain: alternating links along the rope
+  const dx = pd.bx - pd.x, dy = pd.by - pd.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, ang = Math.atan2(dy, dx), end = L - MACE_ART_R * 0.9;
+  g.strokeStyle = '#1e1a17'; g.lineWidth = 2.2;
+  for (let d = 4, i = 0; d < end; d += 11, i++) {
+    g.save(); g.translate(pd.x + ux * d, pd.y + uy * d); g.rotate(ang);
+    g.beginPath(); if (i % 2) g.ellipse(0, 0, 6, 2.4, 0, 0, 7); else g.ellipse(0, 0, 6, 3.6, 0, 0, 7); g.stroke(); g.restore();
+  }
+  // motion smear near the bottom of the swing
+  const sp = Math.abs(Math.cos(2 * Math.PI * (G.level.clock + pd.offset) / pd.period));
+  if (sp > 0.6) { g.strokeStyle = `rgba(28,24,20,${(sp - 0.6) * 0.5})`; g.lineWidth = 10; g.lineCap = 'round';
+    const back = -Math.sign(Math.cos(2 * Math.PI * (G.level.clock + pd.offset) / pd.period)) * 0.18;
+    g.beginPath(); g.arc(pd.x, pd.y, pd.len, Math.PI / 2 - pd.th, Math.PI / 2 - pd.th - back * 1.5, back > 0); g.stroke(); }
+  g.translate(pd.bx, pd.by); g.rotate(-pd.th);
+  g.drawImage(M.c, -M.cx, -M.cy, M.w, M.h);
+  g.restore();
+}
+function drawGlitch(g, m) {
+  const A = ART.glitch; if (!A) return;
+  const cx = m.x + m.w / 2, by = m.y + m.h;
+  if (m.state === 'charge' && m.dest) {            // where it is about to appear
+    const k = m.t / GLITCH.charge, dx = m.dest.x + m.w / 2, dby = m.dest.y + m.h;
+    g.save(); g.globalAlpha = (0.25 + 0.5 * k) * (Math.sin(G.t * 45) > -0.3 ? 1 : 0.3);
+    g.translate(dx, dby); g.scale(-m.facing, 1); g.drawImage(A.red, -A.w / 2, -A.h, A.w, A.h); g.restore();
+    g.save(); g.strokeStyle = `rgba(230,57,70,${0.5 * k})`; g.setLineDash([4, 6]); g.lineWidth = 2;
+    g.beginPath(); g.moveTo(cx, m.y + 20); g.lineTo(dx, m.dest.y + 20); g.stroke(); g.restore();
+  }
+  const glitchy = m.flick > 0 || m.state === 'charge';
+  g.save(); g.translate(cx, by);
+  if (m.state === 'feed') g.translate(Math.sin(G.t * 40) * 2, 0);
+  g.scale(-m.facing, 1);
+  const lean = m.state === 'chase' ? 0.06 : 0;
+  g.rotate(-lean);
+  if (!glitchy) g.drawImage(A.c, -A.w / 2, -A.h, A.w, A.h);
+  else {                                         // torn into horizontal strips that slip sideways
+    const n = 6, sh = A.c.height / n, wh = A.h / n;
+    for (let i = 0; i < n; i++) { const off = (hash2(Math.floor(G.t * 30), i) - .5) * 14;
+      g.drawImage(A.c, 0, i * sh, A.c.width, sh, -A.w / 2 + off, -A.h + i * wh, A.w, wh); }
+    g.globalAlpha = 0.35; g.drawImage(A.red, -A.w / 2 + 4, -A.h, A.w, A.h);
+  }
+  g.restore();
+}
+function drawKey(g, x, y, s = 1, a = 1) {
+  g.save(); g.translate(x, y); g.scale(s, s); g.globalAlpha = a; g.rotate(-0.5);
+  g.strokeStyle = COL.ink; g.lineWidth = 2; g.fillStyle = '#4fd1bf';
+  g.beginPath(); g.arc(-9, 0, 7, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = '#123'; g.beginPath(); g.arc(-9, 0, 2.6, 0, 7); g.fill();
+  g.fillStyle = '#4fd1bf'; g.fillRect(-2, -2.5, 18, 5); g.strokeRect(-2, -2.5, 18, 5);
+  g.fillRect(9, 2, 3, 5); g.strokeRect(9, 2, 3, 5); g.fillRect(14, 2, 3, 4); g.strokeRect(14, 2, 3, 4);
+  g.restore();
+}
+/* the triple lock: three chains across the exit and a padlock with a slot per key */
+function drawLock(g, W) {
+  const Lk = W.lock, d = W.door; if (Lk.open && Lk.t > Lk.need * 0.4 + 1.2) return;
+  const fade = Lk.open ? clamp(1 - (Lk.t - Lk.need * 0.4 - 0.3) / 0.9, 0, 1) : 1;
+  g.save(); g.globalAlpha = fade; g.strokeStyle = '#2b2622'; g.lineWidth = 4;
+  const ys = [d.y - 70, d.y - 46, d.y - 22];
+  ys.forEach((y, i) => { if (i < Lk.broken) return;
+    g.setLineDash([7, 3]); g.beginPath(); g.moveTo(d.x - 44, y - 10); g.lineTo(d.x + 40, y + 8); g.stroke(); });
+  g.setLineDash([]);
+  const px = d.x - 2, py = d.y - 46;
+  g.fillStyle = '#5c544c'; g.strokeStyle = COL.ink; g.lineWidth = 2;
+  g.beginPath(); g.arc(px, py - 12, 8, Math.PI, 0); g.stroke();
+  g.fillRect(px - 13, py - 12, 26, 22); g.strokeRect(px - 13, py - 12, 26, 22);
+  for (let i = 0; i < Lk.need; i++) { g.fillStyle = i < W.keyCount ? COL.teal : '#1a1614'; g.beginPath(); g.arc(px - 7 + i * 7, py, 2.6, 0, 7); g.fill(); }
   g.restore();
 }
 function drawLantern(g, c) {
@@ -2363,6 +2982,7 @@ function drawHUD(g) {
   if (ART.mode === 'vector') { g.font = `14px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 40); }
   g.restore();
   if (G.level.sync) drawSyncHUD(g);
+  if (G.level.keys.length) drawKeysHUD(g);
   drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, VIEW_H - 34);
 }
 /* Trang III: energy cores + the rhythm bar counting down to the replay's press */
@@ -2399,7 +3019,16 @@ function drawSyncHUD(g) {
   }
   g.restore();
 }
-/* quick page select in a corner (for testing): click, or press 1 / 2 */
+/* Trang IV: keys collected for the triple lock */
+function drawKeysHUD(g) {
+  const W = G.level, n = W.keyCount, N = W.keys.length;
+  g.save(); inkBox(g, 12, 52, 196, 28);
+  g.font = `bold 15px ${FONT}`; g.textAlign = 'left'; g.fillStyle = COL.ink; g.fillText('Số khóa', 24, 71);
+  for (let i = 0; i < N; i++) drawKey(g, 102 + i * 26, 66, 0.72, i < n ? 1 : 0.25);
+  g.fillStyle = n >= N ? COL.teal : COL.ink; g.textAlign = 'right'; g.fillText(`${n}/${N}`, 198, 71);
+  g.restore();
+}
+/* quick page select in a corner (for testing): click, or press 1 / 2 / 3 / 4 */
 function drawLevelChips(g, x, y) {
   G.chips = [];
   g.save(); g.font = `13px ${FONT}`; g.textAlign = 'right'; g.fillStyle = 'rgba(230,220,203,.6)'; g.fillText('Trang', x - 6, y + 16);
@@ -2437,7 +3066,7 @@ function drawPause(g) {
   g.fillStyle = 'rgba(9,7,6,.8)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.save(); g.textAlign = 'center'; g.fillStyle = GLOOM.text; g.font = `bold 44px ${FONT_T}`; g.fillText('Tạm Dừng', VIEW_W / 2, VIEW_H / 2 - 10);
   g.font = `18px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục · [M] bật/tắt nhạc', VIEW_W / 2, VIEW_H / 2 + 26);
-  g.fillText('Chọn trang nhanh: [1] Trang I · [2] Trang II · [3] Trang III', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
+  g.fillText('Chọn trang nhanh: [1] Trang I · [2] Trang II · [3] Trang III · [4] Trang IV', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
 }
 function drawButton(g, x, y, w, h, label, hot) {
   inkBox(g, x, y, w, h, hot ? 'rgba(150,200,188,.96)' : GLOOM.parchment);
@@ -2580,11 +3209,11 @@ function renderNext(g) {
   for (let i = 0; i < 3; i++) drawCharacter(g, 'ghost', VIEW_W / 2 - 120 + i * 120, 450 - i * 20, 'idle', (Math.floor(t * 6) + i) % 4, 1, 0.55, 1.2, t + i);
   drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center'; g.fillStyle = '#4fd1bf'; g.font = `italic 24px ${FONT}`;
-  g.fillText('— Trang IV —', VIEW_W / 2, 170);
-  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText('Lời Nguyền Lặp Lại', VIEW_W / 2, 224);
+  g.fillText(`— Trang ${NEXT_PAGE.roman} —`, VIEW_W / 2, 170);
+  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText(NEXT_PAGE.title, VIEW_W / 2, 224);
   g.font = `italic 20px ${FONT}`; g.fillStyle = '#2a231c';
   g.fillText('Trang bản thảo này vẫn đang được phác thảo...', VIEW_W / 2, 272);
-  g.font = `18px ${FONT}`; g.fillText('[Enter] chơi lại Trang III   ·   [Esc] về màn hình chính', VIEW_W / 2, 318);
+  g.font = `18px ${FONT}`; g.fillText(`[Enter] chơi lại ${LEVELS[LEVELS.length - 1].page}   ·   [Esc] về màn hình chính`, VIEW_W / 2, 318);
   g.restore(); g.drawImage(vignette, 0, 0);
   drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, VIEW_H - 34);
 }
@@ -2602,7 +3231,7 @@ function tick(dt) {
   G.menuT += dt;
   if (Input.pressed('mute')) AudioSys.toggleMute();
   if (G.scene !== 'loading') {
-    const ci = chipClicked(), want = Input.pressed('lv1') ? 0 : Input.pressed('lv2') ? 1 : Input.pressed('lv3') ? 2 : ci;
+    const ci = chipClicked(), want = Input.pressed('lv1') ? 0 : Input.pressed('lv2') ? 1 : Input.pressed('lv3') ? 2 : Input.pressed('lv4') ? 3 : ci;
     if (want >= 0) { jumpToLevel(want); Input.clear(); mouse.click = false; return; }
   }
   switch (G.scene) {
@@ -2676,7 +3305,7 @@ async function boot() {
 
 /* test / automation hooks */
 window.CHRONO = {
-  G, ART, LEVEL1, LEVEL2, LEVEL3, LEVELS, PHYS, DT,
+  G, ART, LEVEL1, LEVEL2, LEVEL3, LEVEL4, LEVELS, PHYS, DT, JAM_TIME, GLITCH,
   manual(on) { manual = !!on; },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   hold(a, on) { if (on) virtualHeld.add(a); else virtualHeld.delete(a); },
