@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>CHRONO INK — Mực Thời Gian</title>
-<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Page III splits two mirrored towers with a glass wall: rewinding rewinds the whole world, red laser turrets and retracting wall spikes run on a rhythm, a ghost in one tower holds a lever that lowers a ledge in the other, and two energy-core buttons on opposite summits must be pressed in the same beat to shatter the wall and open the exit. Page IV is a long gauntlet: a ghost wedged between two meshing spiked gears jams them for exactly four seconds, a ghost decoy lures a blinking Glitch monster into a pit while Zero rides a hydraulic piston, spiked chain pendulums swing across a lever-and-gate corridor, and three keys unlock a chained iron gate. Keys 1 to 4 jump between pages.">
+<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Page III splits two mirrored towers with a glass wall: rewinding rewinds the whole world, red laser turrets and retracting wall spikes run on a rhythm, a ghost in one tower holds a lever that lowers a ledge in the other, and two energy-core buttons on opposite summits must be pressed in the same beat to shatter the wall and open the exit. Page IV is a long gauntlet: a ghost wedged between two meshing spiked gears jams them for exactly four seconds, a ghost decoy lures a blinking Glitch monster into a pit while Zero rides a hydraulic piston, spiked chain pendulums swing across a lever-and-gate corridor, and three keys unlock a chained iron gate. Page V turns the story around: there was never an Eraser, every recording tore off a piece of Zero, and with R locked Zero must cross a spike pit, ride a swaying wind column and shatter a cracked glass wall between alternating lasers to take three Past Selves back before the Central Gate opens onto the ending. Keys 1 to 5 jump between pages.">
 <style>
 /*__FONTS__*/
   html,body{margin:0;height:100%;background:#1C1C1C;overflow:hidden;}
@@ -20,7 +20,8 @@
    CHRONO INK — Mực Thời Gian
    Single-file HTML5 Canvas game.
    Trang I: "Đường Cong Ký Ức" · Trang II: "Bậc Thang Của Những Kẻ Đã Khuất"
-   · Trang III: "Điệu Vũ Nghịch Lý" · Trang IV: "Lời Nguyền Lặp Lại".
+   · Trang III: "Điệu Vũ Nghịch Lý" · Trang IV: "Lời Nguyền Lặp Lại"
+   · Trang V: "Điểm Hội Tụ" → Ending.
    ===================================================================== */
 const ASSET_SRC = {
   zero:  "__ASSET_ZERO__",
@@ -113,7 +114,7 @@ const KEYMAP = {
   KeyW:'jump', ArrowUp:'jump', Space:'jump',
   KeyR:'rec', Backspace:'respawn', Enter:'confirm', NumpadEnter:'confirm',
   Escape:'pause', Backquote:'debug', KeyM:'mute',
-  Digit1:'lv1', Digit2:'lv2', Digit3:'lv3', Digit4:'lv4', Numpad1:'lv1', Numpad2:'lv2', Numpad3:'lv3', Numpad4:'lv4'   // quick page select (testing)
+  Digit1:'lv1', Digit2:'lv2', Digit3:'lv3', Digit4:'lv4', Digit5:'lv5', Numpad1:'lv1', Numpad2:'lv2', Numpad3:'lv3', Numpad4:'lv4', Numpad5:'lv5'   // quick page select (testing)
 };
 const heldCodes = new Set();
 const virtualHeld = new Set();     // used by the test API
@@ -169,10 +170,13 @@ const TRAP_RECTS = {
   // Trang IV — row 1, col 1: spiked gear · row 1, col 2: spiked ball (chain drawn in code) · row 3, col 2: the Glitch
   gear: [112, 59, 291, 281], gearR: 145,                    // gearR = tip radius in sheet px
   mace: [667, 190, 184, 192], maceC: [92, 100], maceR: 62,  // ball centre in the crop, core radius
-  glitch: [607, 703, 322, 274]
+  glitch: [607, 703, 322, 274],
+  // Trang V — row 3, col 1: the wind fan (blowing +x in the sheet; turned to blow upward)
+  fan: [104, 742, 264, 226]
 };
 const TURRET_W = 60;                // world width of a laser turret
 const GEAR_ART_R = 74, MACE_ART_R = 24, GLITCH_ART_H = 76;   // world sizes of the Trang IV sprites
+const FAN_ART_W = 112;              // Trang V: width of the upturned fan in the world
 
 function loadImage(src) {
   return new Promise((res, rej) => {
@@ -326,7 +330,13 @@ function buildSpriteArt(sheets) {
     { const [x, y, w, h] = TRAP_RECTS.glitch, k = GLITCH_ART_H / h;
       const c = crop(X, x, y, w, h, w * k * RES, h * k * RES);
       ART.glitch = { c, w: w * k, h: h * k, red: tintCanvas(c, 'rgba(230,57,70,1)') }; }
+    { const [x, y, w, h] = TRAP_RECTS.fan, k = FAN_ART_W / h;        // turned 90° so the swirls rise
+      const src = crop(X, x, y, w, h, w * k * RES, h * k * RES); grade(src, 0.86, 0.75);
+      const c = mkCanvas(src.height, src.width), cg = c.getContext('2d');
+      cg.translate(0, c.height); cg.rotate(-Math.PI / 2); cg.drawImage(src, 0, 0);
+      ART.fan = { c, w: h * k, h: w * k }; }
   }
+  if (!ART.fan) ART.fan = vectorFan();
   if (!ART.gear) Object.assign(ART, vectorTrang4());
 }
 /* make the paper-white holes of a sprite transparent (the gear's spokes) */
@@ -344,6 +354,15 @@ function tintCanvas(src, color) {
   return c;
 }
 /* procedural Trang IV art (vector mode / no trap sheet) */
+function vectorFan() {
+  const w = FAN_ART_W, h = 128, c = mkCanvas(w * RES, h * RES), g = c.getContext('2d'); g.scale(RES, RES);
+  g.fillStyle = '#6b655e'; g.strokeStyle = COL.ink; g.lineWidth = 2.5;
+  g.fillRect(6, 30, w - 12, h - 34); g.strokeRect(6, 30, w - 12, h - 34);
+  g.fillStyle = '#2b2622'; g.beginPath(); g.arc(w / 2, 30 + (h - 34) / 2, 40, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = '#9a9186'; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; g.beginPath(); g.ellipse(w / 2 + Math.cos(a) * 20, 30 + (h - 34) / 2 + Math.sin(a) * 20, 18, 8, a, 0, 7); g.fill(); g.stroke(); }
+  g.strokeStyle = 'rgba(200,200,200,.8)'; g.lineWidth = 2; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(30 + i * 25, 28); g.quadraticCurveTo(20 + i * 25, 14, 34 + i * 25, 2); g.stroke(); }
+  return { c, w, h };
+}
 function vectorTrang4() {
   const out = {};
   { const R = GEAR_ART_R, s = R * 2 + 4, c = mkCanvas(s * RES, s * RES), g = c.getContext('2d'); g.scale(RES, RES); g.translate(s / 2, s / 2);
@@ -415,7 +434,7 @@ function buildVectorArt() {
     g.lineWidth = 0.9; g.beginPath(); g.moveTo(8, 18); g.lineTo(18, 24); g.lineTo(15, 36); g.moveTo(26, 14); g.lineTo(32, 28); g.stroke();
     return c;
   })();
-  ART.traps = null; ART.turret = vectorTurret(); Object.assign(ART, vectorTrang4());
+  ART.traps = null; ART.turret = vectorTurret(); Object.assign(ART, vectorTrang4()); ART.fan = vectorFan();
   const vprop = (ww, wh, fn, sink = 0) => { const c = mkCanvas(ww * RES, wh * RES), g = c.getContext('2d'); g.scale(RES, RES); fn(g, ww, wh); return { c, w: ww, h: wh, sink }; };
   const door = open => (g, w, h) => {
     g.lineJoin = 'round';
@@ -943,7 +962,7 @@ const LEVEL3 = {
 const LEVEL4 = {
   id: 4, page: 'Trang IV', roman: 'IV', title: 'Lời Nguyền Lặp Lại', W: 3600, H: 1400,
   start: { x: 120, y: 1080 },
-  maxGhosts: 2, freeze: 8, loopWorld: true,
+  maxGhosts: 2, freeze: 8, loopWorld: true, tips: 'replace',
   solids: [
     [0, 0, 40, 1400], [3560, 0, 40, 1400],     // world borders
     // ---- zone 1: gear mill ----
@@ -1008,13 +1027,11 @@ const LEVEL4 = {
   labels: [['S1', 2000, 940], ['S2', 2290, 606], ['S3', 2900, 584]],
   triggers: [
     { once: true, rect: [40, 940, 260, 140], speaker: 'Giọng nói từ lề giấy',
-      text: 'Trang IV — Lời Nguyền Lặp Lại. Ở trang này, mọi thứ quay vòng: bánh răng, xích sắt, và cả thời gian — tua lại là tua cả thế giới. Ba chìa khóa mở Cổng Phong Ấn ở cuối trang.' },
+      text: 'Trang IV — Lời Nguyền Lặp Lại. Ba chìa khóa mở Cổng Phong Ấn ở cuối trang.' },
     { once: true, rect: [300, 960, 100, 120], speaker: 'Giọng nói từ lề giấy',
-      text: 'Hai cặp bánh răng gai cắn khít lối đi. Chạm vào là nát. Nhưng một Bóng Ma lao vào kẽ răng sẽ làm chúng kẹt đúng 4 giây. Nhấn [R] rồi chạy thẳng vào bánh răng — đoạn ghi tự tua lại ngay khi ngươi chạm.' },
+      text: 'Hai cặp bánh răng gai cắn khít lối đi. Một Bóng Ma lao vào kẽ răng sẽ làm chúng kẹt đúng 4 giây. Nhấn [R] rồi chạy thẳng vào bánh răng — đoạn ghi tự tua lại khi ngươi chạm. Ở trang này, tua lại là tua cả thế giới.' },
     { once: true, rect: [800, 960, 80, 120], speaker: 'Giọng nói từ lề giấy',
-      text: 'Hầm phía trước là lãnh địa của Glitch — tay sai của Kẻ Xóa Sổ. Nó đánh hơi vết mực đang chuyển động và chạy nhanh hơn ngươi. Đừng bước vào khi nó còn thấy ngươi.' },
-    { once: true, rect: [860, 960, 60, 120], speaker: 'Giọng nói từ lề giấy',
-      text: 'Cái hố ngay cửa hầm rơi xuống một đường hầm cụt. Ghi một Bóng Ma nhảy xuống hố làm mồi — tua lại trước khi con quái tóm được ngươi. Khi nó lao theo xuống hầm, nhảy qua hố và chạy tới bệ thủy lực.' },
+      text: 'Hầm phía trước là lãnh địa của Glitch — tay sai của Kẻ Xóa Sổ. Nó đuổi vết mực đang chuyển động, nhanh hơn ngươi. Ghi một Bóng Ma nhảy xuống hố làm mồi rồi tua lại; khi nó lao theo xuống hầm, nhảy qua hố, chạy tới bệ thủy lực.' },
     { once: true, rect: [1880, 880, 200, 120], speaker: 'Giọng nói từ lề giấy',
       text: 'Cần gạt S1 nâng bệ 1 — chỉ khi có kẻ đứng giữ. Đứng lên bệ trước, nhấn [R], chạy tới cần gạt, rồi tua lại.' },
     { once: true, rect: [2240, 520, 100, 120], speaker: 'Giọng nói từ lề giấy',
@@ -1058,7 +1075,122 @@ const LEVEL4 = {
         : 'Đừng ngoái lại. Trang V đang chờ: ở đó, ngươi sẽ gặp kẻ đã làm tất cả những điều này.' }
   ]
 };
-const LEVELS = [LEVEL1, LEVEL2, LEVEL3, LEVEL4];
+/* ------------------------------------------------------------------ *
+ * 6f. LEVEL 5 DATA — "TRANG V: ĐIỂM HỘI TỤ" (3000 × 1500)
+ * ------------------------------------------------------------------ *
+ *  The twist page. There is no Eraser: every [R] tore a piece of Zero's
+ *  soul off and left it behind. [R] is LOCKED here — no more copies.
+ *  Three Past Selves wait around the Central Gate; touching one merges it
+ *  back into Zero (teal particles stream in). 3/3 breaks the gate's three
+ *  locks at once and switches the lasers off.
+ *  Zone 1  bottom left — spike pit: narrow stone pillars, Self 1 on one.
+ *  Zone 2  top left — wind tower: an upturned fan blows straight up; the
+ *          column sways left/right (a gust you steer against) between
+ *          wall spikes. At the top: lever K opens the cage of Self 2.
+ *  Zone 3  right — mirror glass: two ceiling lasers fire in turns over
+ *          three stone steps; push into the crack from the top step to
+ *          shatter the glass, Self 3 waits behind it.
+ *  Through the open gate: the ending.
+ * ------------------------------------------------------------------ */
+const LEVEL5 = {
+  id: 5, page: 'Trang V', roman: 'V', title: 'Điểm Hội Tụ', W: 3000, H: 1500,
+  start: { x: 1300, y: 1000 },
+  maxGhosts: 0, noRecord: true, tips: 'replace', ending: true,
+  solids: [
+    [0, 0, 40, 1500], [2960, 0, 40, 1500], [40, 0, 2920, 40],   // world borders + sky
+    // ---- the great hall (Central Gate) and the floor of zone 3 ----
+    [1080, 1000, 1880, 500],
+    // ---- zone 1: spike pit ----
+    [880, 1160, 200, 340],                     // step down from the hall
+    [1040, 1080, 40, 80],                      // stair block back up to the hall
+    [40, 1440, 840, 60],                       // pit floor (spikes)
+    [720, 1200, 80, 240],                      // pillar A
+    [560, 1240, 40, 200],                      // pillar B (narrow)
+    [400, 1200, 80, 240],                      // pillar C — Self 1
+    [200, 1160, 80, 280],                      // pillar D — memory 1
+    // ---- zone 2: wind tower ----
+    [400, 920, 600, 80],                       // corridor to the fan (= pit ceiling)
+    [400, 440, 80, 480],                       // west wall of the shaft
+    [40, 400, 440, 40],                        // lever ledge (lever K, memory 2)
+    [720, 440, 80, 360],                       // east wall of the shaft (open below for the corridor)
+    [720, 400, 320, 40],                       // cage ledge
+    [920, 280, 120, 40],                       // roof of the cage
+    // ---- zone 3: mirror glass ----
+    [1960, 360, 1000, 40],                     // ceiling (laser turrets)
+    [2080, 900, 80, 40],                       // step S1
+    [2240, 800, 80, 40],                       // step S2
+    [2400, 720, 80, 40]                        // step S3 (level with the crack)
+  ],
+  hazards: [[40, 1412, 840, 28]],
+  spikeArts: [[40, 1440, 840]],
+  wallSpikes: [    // always out (period = on): the shaft's walls are lined with thorns
+    { x: 480, y: 760, h: 40, dir: 1, len: 40, period: 1, on: 1, offset: 0 },
+    { x: 480, y: 560, h: 40, dir: 1, len: 40, period: 1, on: 1, offset: 0 },
+    { x: 720, y: 660, h: 40, dir: -1, len: 40, period: 1, on: 1, offset: 0 },
+    { x: 720, y: 480, h: 40, dir: -1, len: 40, period: 1, on: 1, offset: 0 }
+  ],
+  // the column of wind: x range, from the fan (bottom) to where it fades (top, Zero's centre),
+  // rise speed, how fast it takes over, and the sideways sway (px/s amplitude, period)
+  wind: { x: 480, w: 240, top: 330, bottom: 920, up: 240, acc: 3000, sway: 150, period: 2.4, fan: { x: 600, y: 920 } },
+  lasers: [        // they take turns: LA lit 0–1.1 s, LB lit 1.2–2.3 s of every 2.4 s; both die when the gate opens
+    { id: 'LA', x: 2200, y: 452, dir: 'down', period: 2.4, on: 1.1, offset: 0, mount: 'niche', offIf: 'lock' },
+    { id: 'LB', x: 2360, y: 452, dir: 'down', period: 2.4, on: 1.1, offset: -1.2, mount: 'niche', offIf: 'lock' }
+  ],
+  glass: [[2480, 400, 40, 600]],
+  crack: { x: 2480, y: 630, h: 100 },          // push into it (centre height 630–730) to shatter the glass
+  movers: [], elevator: null, seesaw: null,
+  buttons: [],
+  levers: [{ id: 'K', x: 200, y: 400 }],
+  gates: [{ id: 'C', x: 930, w: 20, top: 320, bottom: 400, cond: 'lever:K', cage: true }],
+  door: { x: 1500, y: 1000, cond: 'lock' },
+  lock: { need: 3, souls: true },
+  souls: [
+    { id: 1, x: 440, y: 1200, from: 'Trang I', facing: 1, line: 'Cảm ơn vì đã quay lại...',
+      near: '...ngươi... quay lại thật sao...?' },
+    { id: 2, x: 1000, y: 400, from: 'Trang II', facing: -1, line: 'Ta không còn là bậc thang của ngươi nữa...',
+      near: '...ta vẫn nhớ sức nặng của ngươi trên vai...' },
+    { id: 3, x: 2740, y: 1000, from: 'Trang III & IV', facing: -1, line: 'Chúng ta... cuối cùng cũng lại là một.',
+      near: '...ngươi nhảy, ta nhảy theo... lần này, cùng nhau nhé...' }
+  ],
+  checkpoints: [{ x: 1140, y: 1000 }, { x: 860, y: 920 }, { x: 1980, y: 1000 }],
+  wires: [{ cond: 'lever:K', pts: [[200, 418], [200, 250], [980, 250], [980, 280]] }],
+  labels: [['K', 200, 344]],
+  triggers: [
+    { once: true, rect: [1200, 880, 200, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Ba Bản Thể Quá Khứ đang chờ: dưới hố gai bên trái, trong lồng trên Tháp Gió, và sau bức tường kính bên phải. Không còn Bóng Ma nào làm thay ngươi nữa.' },
+    { once: true, rect: [880, 1040, 200, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Hố gai. Tự căn nhịp mà nhảy qua những mỏm đá hẹp — cột giữa chỉ rộng hơn bàn chân ngươi một chút.' },
+    { once: true, rect: [760, 800, 200, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Quạt gió thổi thẳng lên — và luồng gió lắc qua lắc lại. Giữ [A]/[D] chống lại nó để không bị hất vào gai tường. Lên tới đỉnh, gạt cần K để mở lồng.' },
+    { once: true, rect: [1940, 880, 120, 120], speaker: 'Giọng nói từ lề giấy',
+      text: 'Hai tháp laser bắn luân phiên. Bậc đá thì an toàn — chỉ băng qua tia khi nó tắt. Vết nứt trên kính nằm ngang tầm bậc cao nhất: lao vào nó.' }
+  ],
+  events: {
+    crack: 'Bức tường kính vỡ tan. Phía sau không có hình phản chiếu nào — chỉ có ngươi, đang chờ chính ngươi.',
+    allSouls: 'Ba mảnh đã về. Cổng Trung Tâm đang mở — và lần này, không ai bị bỏ lại phía sau.'
+  },
+  memories: [
+    { id: 1, x: 240, y: 1130, title: 'Mảnh ký ức 1/2 · cuốn sổ dưới đáy ngăn kéo',
+      text: '"Ta tìm lại cuốn sổ cũ dưới đáy ngăn kéo. Những nét ta tưởng đã tẩy sạch vẫn còn hằn trên giấy — mờ, nhưng chưa bao giờ mất."' },
+    { id: 2, x: 100, y: 372, title: 'Mảnh ký ức 2/2 · nét vẽ tiếp',
+      text: '"Lần này ta không vẽ lại từ đầu. Ta vẽ tiếp — từ chính những nét hỏng. Con đường ta hứa với giọt mực nhỏ hóa ra đã nằm sẵn trong những dấu chân cũ."' }
+  ],
+  erased: [],
+  denied: 'Không thể tạo thêm bản sao nữa...',
+  intro: { page: 'Trang V', lines: [
+    { who: 'voice', text: 'Không có Kẻ Xóa Sổ nào cả. Chính những lần ngươi bấm [R] đã xé nhỏ linh hồn mình và đày ải họ lại phía sau. Hãy đón họ trở về.' },
+    { who: 'zero', text: '"Kẻ đã làm tất cả những điều này"... là ta sao?' },
+    { who: 'voice', reveal: true, text: 'Ta chưa bao giờ là người dẫn đường. Ta là phần vội vã nhất trong ngươi — phần chỉ muốn chạy tiếp và bỏ lại mọi thứ phía sau. Ta là ngươi.' },
+    { who: 'whisper', text: '...Zero... lần này... đừng để ai ở lại phía sau nữa...' }
+  ] }
+};
+/* the ending (after Zero walks through the Central Gate) */
+const ENDING_LINES = [
+  'Khi mảnh ký ức cuối cùng hòa làm một, cuốn sổ phác thảo bỗng lặng đi...',
+  'Không có nhà tù nào cả, cũng chẳng có quái vật nào săn đuổi. Giọt mực ấy chỉ đang bị kẹt trong chính sự vội vã của mình — luôn muốn bỏ lại quá khứ để chạy về phía trước.',
+  'Nhưng không có dấu chân cũ, làm sao có bước đi mới?'
+];
+const LEVELS = [LEVEL1, LEVEL2, LEVEL3, LEVEL4, LEVEL5];
 const NEXT_PAGE = { roman: 'V', title: 'Điểm Hội Tụ' };
 
 /* ------------------------------------------------------------------ *
@@ -1216,6 +1348,9 @@ const AudioSys = (() => {
         case 'key': [74, 78, 81, 86].forEach((n, i) => bell(n + 12, t + i * 0.08, 0.07)); noise(t, 0.2, 'highpass', 6000, 0.04); break;
         case 'unlock': noise(t, 0.12, 'bandpass', 1800, 0.12); tone(t + 0.05, 300, 180, 0.2, 'square', 0.04); break;
         case 'chain': for (let i = 0; i < 5; i++) noise(t + i * 0.035, 0.05, 'bandpass', 2800 + Math.random() * 1500, 0.09); tone(t, 180, 90, 0.2, 'triangle', 0.05); break;
+        case 'merge': [62, 66, 69, 74, 78].forEach((n, i) => bell(n + 12, t + i * 0.09, 0.07)); tone(t, 220, 660, 0.9, 'sine', 0.05); noise(t, 0.9, 'bandpass', 2600, 0.04, 6000); break;
+        case 'denied': tone(t, 110, 92, 0.28, 'square', 0.05); tone(t + 0.12, 104, 80, 0.3, 'square', 0.04); noise(t, 0.2, 'lowpass', 400, 0.08); break;
+        case 'wind': noise(t, 1.2, 'bandpass', 420, 0.09, 1100); noise(t + 0.2, 1.0, 'highpass', 2400, 0.03, 4000); break;
         case 'whisper': noise(t, 1.4, 'bandpass', 700, 0.07, 1400); noise(t + 0.3, 1.0, 'bandpass', 1100, 0.04, 500); bell(61, t + 0.2, 0.04); break;
       }
     }
@@ -1310,6 +1445,12 @@ function buildWorld(L) {
   W.keys = (L.keys || []).map(k => ({ ...k, got: false }));
   W.keyCount = 0;
   W.lock = L.lock ? { ...L.lock, open: false, t: -1, broken: 0 } : null;
+  G.rLock = L.noRecord ? { shake: 0 } : null;
+  // Trang V: the wind column, the cracked glass, the Past Selves
+  W.wind = L.wind || null;
+  W.crack = L.crack || null;
+  W.souls = (L.souls || []).map(sd => ({ ...sd, merged: false, t: 0, whispered: false }));
+  W.soulCount = 0; W.homing = []; W.aura = 0;
   for (const pd of W.pends) pendulumPose(pd, 0);
   { const rects = solidRects(W); for (const l of W.lasers) laserGeometry(l, rects); }
   return W;
@@ -1865,6 +2006,7 @@ function updateKeysAndLock(dt) {
     const ev = 'key' + k.id; if (L.events && L.events[ev] && !W.events[ev]) { W.events[ev] = true; say(SPEAKER.voice, L.events[ev], 'voice', 3.5); }
   }
   const Lk = W.lock; if (!Lk || Lk.open) return;
+  if (Lk.souls) { updateSoulLock(dt); return; }
   if (Lk.t < 0 && W.keyCount >= Lk.need && !p.dead && Math.abs(p.x + p.w / 2 - W.door.x) < 90 && p.y + p.h > W.door.y - 140) { Lk.t = 0; AudioSys.play('unlock'); }
   if (Lk.t < 0) return;
   Lk.t += dt;
@@ -1877,6 +2019,92 @@ function updateKeysAndLock(dt) {
     floater(W.door.x, W.door.y - 110, 'Cổng Phong Ấn đã mở!');
     if (L.events && L.events.unlock && !W.events.unlock) { W.events.unlock = true; say(SPEAKER.voice, L.events.unlock, 'voice', 4); }
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * 8e. TRANG V OBJECTS — wind column, cracked glass, Past Selves, soul lock
+ * ------------------------------------------------------------------ */
+/* the wind: inside the column it replaces gravity with a steady rise, and the
+   whole column sways sideways (deterministic, from the world clock) */
+function windAt(b) {
+  const Wd = G.level.wind; if (!Wd) return null;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  if (cx < Wd.x || cx > Wd.x + Wd.w || cy < Wd.top || cy > Wd.bottom) return null;
+  return Wd;
+}
+const windSway = Wd => Wd.sway * Math.sin(2 * Math.PI * G.level.clock / Wd.period);
+/* push into the crack from the top step: the glass shatters */
+function updateCrack() {
+  const W = G.level, C = W.crack, p = G.player; if (!C || W.glassBroken || p.dead) return;
+  const cy = p.y + p.h / 2, touching = p.x + p.w >= C.x - 0.5 && p.x < C.x && cy >= C.y && cy <= C.y + C.h;
+  if (!touching || !(Input.held('right') || p.vx > 1)) return;
+  W.glassBroken = true; G.shake = 0.5; G.flash = 0.25; AudioSys.play('shatter');
+  for (const r of W.glass) for (let y = r.y; y < r.y + r.h; y += 10) {
+    const near = Math.abs(y - (C.y + C.h / 2)) < 90;
+    addParticle(r.x + Math.random() * r.w, y, (near ? 120 : 30) + Math.random() * 220, -60 - Math.random() * 200, 1.4, 2 + Math.random() * 3.5, Math.random() < 0.6 ? 'rgba(200,240,236,1)' : 'rgba(0,168,150,1)', 900);
+  }
+  const L = W.L; if (L.events && L.events.crack && !W.events.crack) { W.events.crack = true; say(SPEAKER.voice, L.events.crack, 'voice', 4); }
+}
+/* the Past Selves: a whisper when Zero comes close, a merge when Zero touches one */
+function updateSouls(dt) {
+  const W = G.level, p = G.player;
+  for (const so of W.souls) {
+    so.t += dt;
+    if (so.merged) { so.mergeT = Math.min(1, so.mergeT + dt * 0.7); continue; }
+    const dx = p.x + p.w / 2 - so.x, dy = p.y + p.h - so.y;
+    if (!so.whispered && !p.dead && Math.abs(dx) < 260 && Math.abs(dy) < 160) {
+      so.whispered = true; floater(so.x, so.y - 70, so.near, 'rgba(200,206,212,1)', 'whisper'); AudioSys.play('whisper'); }
+    if (p.dead || G.complete) continue;
+    if (!overlap(p, { x: so.x - 16, y: so.y - 46, w: 32, h: 46 })) continue;
+    so.merged = true; so.mergeT = 0; W.soulCount++;
+    AudioSys.play('merge'); G.flash = Math.max(G.flash, 0.12);
+    for (let i = 0; i < 70; i++) {          // teal motes stream out of the Self and are drawn into Zero
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 18;
+      W.homing.push({ x: so.x + Math.cos(a) * r, y: so.y - 22 + Math.sin(a) * r * 1.4, vx: Math.cos(a) * (120 + Math.random() * 180), vy: -60 - Math.random() * 200,
+        delay: i * 0.012, t: 0, size: 1.6 + Math.random() * 2.4 });
+    }
+    floater(so.x, so.y - 80, `Linh hồn ${W.soulCount}/${W.souls.length}`, COL.teal);
+    G.dialogQ = (G.dialogQ || []).filter(d => !d.tip); if (G.dialog && G.dialog.tip) G.dialog = null;   // a Self's voice comes first
+    say(`Bản Thể Quá Khứ ${so.id} · ${so.from}`, so.line, 'voice', 4);
+    if (W.soulCount >= W.souls.length) { W.lock.t = 0; AudioSys.play('unlock'); }
+  }
+  // the streams: steer towards Zero's heart; vanish into it
+  const tx = p.x + p.w / 2, ty = p.y + p.h / 2;
+  for (const q of W.homing) {
+    q.t += dt; if (q.t < q.delay) { q.x += q.vx * dt * 0.2; q.y += q.vy * dt * 0.2; continue; }
+    const dx = tx - q.x, dy = ty - q.y, d = Math.hypot(dx, dy) || 1, k = Math.min(1, (q.t - q.delay) * 2.2);
+    q.vx += (dx / d * 2600 * k - q.vx * 2.2) * dt; q.vy += (dy / d * 2600 * k - q.vy * 2.2) * dt;
+    q.x += q.vx * dt; q.y += q.vy * dt;
+    if (d < 10 || q.t > 3) { q.done = true; if (Math.random() < 0.25) addParticle(tx, ty, (Math.random() - .5) * 90, (Math.random() - .5) * 90, 0.3, 1.5, '#bff5ec', 0); }
+  }
+  W.homing = W.homing.filter(q => !q.done);
+  // at 3/3 Zero glows: a slow ring of teal motes rising around it
+  if (W.soulCount >= W.souls.length && W.souls.length) {
+    W.aura = Math.min(1, W.aura + dt * 0.8);
+    if (!p.dead && Math.random() < 0.55) { const a = Math.random() * Math.PI * 2;
+      addParticle(tx + Math.cos(a) * 22, ty + Math.sin(a) * 26, Math.cos(a) * 14, -30 - Math.random() * 40, 1.1, 1.4 + Math.random() * 1.8, Math.random() < 0.5 ? 'rgba(0,168,150,1)' : '#bff5ec', -20); }
+  }
+}
+/* 3/3: all three padlocks on the Central Gate burst at once */
+function updateSoulLock(dt) {
+  const W = G.level, Lk = W.lock, L = W.L, d = W.door; if (Lk.t < 0) return;
+  Lk.t += dt;
+  if (Lk.broken === 0 && Lk.t >= 0.9) {
+    Lk.broken = Lk.need; AudioSys.play('chain'); AudioSys.play('shatter'); G.shake = Math.max(G.shake || 0, 0.35);
+    for (const [lx, ly] of soulLockSpots(d)) for (let i = 0; i < 18; i++)
+      addParticle(lx + (Math.random() - .5) * 14, ly + (Math.random() - .5) * 14, (Math.random() - .5) * 320, -120 - Math.random() * 200, 1, 2 + Math.random() * 2.5, i % 3 ? COL.teal : '#8d877c', 700);
+  }
+  if (Lk.t >= 1.3) {
+    Lk.open = true; AudioSys.play('sync'); burst(d.x, d.y - 80, 60, COL.teal, 260, 1.2);
+    floater(d.x, d.y - 200, 'Cổng Trung Tâm đã mở!');
+    if (L.events && L.events.allSouls && !W.events.allSouls) { W.events.allSouls = true; say(SPEAKER.voice, L.events.allSouls, 'voice', 4.5); }
+  }
+}
+const soulLockSpots = d => [[d.x - 58, d.y - 120], [d.x, d.y - 196], [d.x + 58, d.y - 120]];
+/* [R] on Trang V: refused */
+function denyRecord() {
+  const p = G.player; G.rLock.shake = 0.45; G.shake = Math.max(G.shake || 0, 0.12); AudioSys.play('denied');
+  if (!G.floaters.some(f => f.denied && f.t < f.life - 0.6)) { floater(p.x + p.w / 2, p.y - 30, G.level.L.denied, '#ff9a9a'); G.floaters[G.floaters.length - 1].denied = true; }
 }
 
 /* ------------------------------------------------------------------ *
@@ -1994,6 +2222,7 @@ function floater(x, y, text, color = COL.teal, style = '') { G.floaters.push({ x
 function say(speaker, text, style = 'voice', hold = 4.5) {
   const d = { speaker, text, style, hold, chars: 0, t: 0 };
   if (!G.dialog) G.dialog = d; else (G.dialogQ || (G.dialogQ = [])).push(d);
+  return d;
 }
 
 /* ------------------------------------------------------------------ *
@@ -2024,6 +2253,7 @@ function updatePlay(dt) {
   if (Input.pressed('pause')) { G.paused = !G.paused; }
   if (G.paused) { if (Input.pressed('confirm')) G.paused = false; return; }
   if (G.complete) { G.complete.t += dt; updateParticles(dt);
+    if (W.L.ending) { if (G.complete.t > 1.8) startEnding(); return; }     // Trang V: the page fades to clean paper
     if (G.complete.t > 0.6 && (Input.pressed('confirm') || mouse.click)) startInterlude();
     return; }
   G.t += dt; G.stats.time += dt; W.clock += dt;
@@ -2033,7 +2263,8 @@ function updatePlay(dt) {
   if (Input.pressed('debug')) G.debug = !G.debug;
 
   // --- recording toggle ---
-  if (Input.pressed('rec') && !p.dead) { if (G.rec) finishRecording(); else startRecording(); }
+  if (Input.pressed('rec') && !p.dead) { if (W.L.noRecord) denyRecord(); else if (G.rec) finishRecording(); else startRecording(); }
+  if (G.rLock) G.rLock.shake = Math.max(0, G.rLock.shake - dt);
 
   // --- ghosts advance (and shove the stones they once pushed) ---
   updateGhosts(dt);
@@ -2104,6 +2335,8 @@ function updatePlay(dt) {
   updateGears(dt);
   updatePendulums();
   updateGlitch(dt);
+  updateCrack();
+  updateSouls(dt);
 
   // standing on a petrified ghost: it speaks
   if (!p.dead && p.grounded && p.ground && p.ground.kind === 'ghost' && p.ground.phase === 'stone' && !p.ground.stepped) {
@@ -2136,7 +2369,14 @@ function updatePlay(dt) {
     }
     for (const tr of W.triggers) {
       if (tr.done) continue; const [x, y, w, h] = tr.rect;
-      if (overlap(p, { x, y, w, h })) { tr.done = true; say(tr.speaker, tr.text); }
+      if (!overlap(p, { x, y, w, h })) continue;
+      tr.done = true;
+      if (W.L.tips === 'replace') {       // a tip belongs to the place: it replaces older tips and anything still queued
+        G.dialogQ = [];                   // lines still waiting belong to the place Zero has left
+        const d = { speaker: tr.speaker, text: tr.text, style: 'voice', hold: 4.5, chars: 0, t: 0, tip: true }, cur = G.dialog;
+        if (!cur || cur.tip || (cur.chars >= cur.text.length && cur.t > 0.8)) G.dialog = d;    // an event line already read gives way
+        else G.dialogQ.unshift(d);
+      } else say(tr.speaker, tr.text);
     }
     updateKeysAndLock(dt);
     for (const m of W.memories) {         // torn notes of the Artist
@@ -2186,11 +2426,18 @@ function updatePlayer(p, dt) {
     p.vy = -PHYS.JUMP; p.buf = 0; p.coyote = 0; p.grounded = false; p.ground = null;
     splash(p.x + p.w / 2, p.y + p.h, 5); AudioSys.play('jump');
   }
-  if (!Input.held('jump') && p.vy < -PHYS.JUMP * PHYS.CUT) p.vy = -PHYS.JUMP * PHYS.CUT;
-  p.vy = Math.min(p.vy + PHYS.G * dt, PHYS.MAXFALL);
+  const wind = windAt(p);
+  if (wind) {                             // Trang V: the fan's column lifts Zero and sways it sideways
+    p.vy = approach(p.vy, -wind.up, wind.acc * dt);
+    if (!p.inWind) { p.inWind = true; AudioSys.play('wind'); }
+  } else {
+    p.inWind = false;
+    if (!Input.held('jump') && p.vy < -PHYS.JUMP * PHYS.CUT) p.vy = -PHYS.JUMP * PHYS.CUT;
+    p.vy = Math.min(p.vy + PHYS.G * dt, PHYS.MAXFALL);
+  }
 
   // move X
-  const mx = p.vx * dt + carryDx; p.x += mx;
+  const mx = p.vx * dt + carryDx + (wind ? windSway(wind) * dt : 0); p.x += mx;
   for (const st of W.stones) {           // push stone blocks (only with feet on the ground)
     if (!st.alive || !overlap(p, st) || p.y + p.h <= st.y + 2) continue;
     const right = p.x + p.w / 2 < st.x + st.w / 2;
@@ -2292,6 +2539,8 @@ function renderPlay(g) {
   for (const gr of W.grates) drawGrate(g, gr);
   for (const sp of W.spikesW) drawSpikeSlot(g, sp);
   if (W.glass.length) drawGlass(g, W);
+  if (W.crack && !W.glassBroken) drawCrack(g, W.crack);
+  if (W.wind) drawFan(g, W.wind);
   for (const l of W.lasers) drawTurret(g, l);
   for (const gr of W.gears) if (nearCam(gr.x, gr.bite, 200)) { drawGearHousing(g, gr); drawGear(g, gr); }
   for (const pd of W.pends) if (nearCam(pd.x, pd.y + pd.len / 2, 300)) drawPendulum(g, pd);
@@ -2318,13 +2567,14 @@ function renderPlay(g) {
   for (const l of W.levers) drawProp(g, l.on ? ART.props.leverOn : ART.props.leverOff, l.x, l.y + 4);
   for (const c of W.checkpoints) drawLantern(g, c);
   for (const c of W.cores) drawCore(g, c);
-  drawDoor(g, W.door);
-  for (const gt of W.gates) drawGate(g, gt, condTrue(W, gt.cond));
+  if (W.souls.length) drawSoulGate(g, W); else drawDoor(g, W.door);
+  for (const gt of W.gates) { if (gt.cage) drawCage(g, gt); drawGate(g, gt, condTrue(W, gt.cond)); }
 
   // memory scraps
   for (const m of W.memories) if (!m.got) drawMemoryScrap(g, m);
   for (const k of W.keys) if (!k.got) drawKey(g, k.x, k.y + Math.sin(G.t * 2.4 + k.id) * 3, 1);
-  if (W.lock) drawLock(g, W);
+  if (W.lock && !W.lock.souls) drawLock(g, W);
+  for (const so of W.souls) drawSoul(g, so);
   // the abandoned ones keep watching
   for (const w of W.watchers) {
     const f = p.x + p.w / 2 >= w.x ? 1 : -1;
@@ -2373,6 +2623,7 @@ function renderPlay(g) {
     g.restore();
   }
 
+  if (W.wind) drawWind(g, W.wind);
   // ink falls in front of everything they pour over
   for (const f of W.falls) drawFall(g, f);
   for (const l of W.lasers) drawBeam(g, l);
@@ -2398,6 +2649,9 @@ function renderPlay(g) {
   // particles & floaters
   for (const q of G.particles) { g.globalAlpha = clamp(q.life / q.max, 0, 1); g.fillStyle = q.color; g.beginPath(); g.arc(q.x, q.y, q.size, 0, 7); g.fill(); }
   g.globalAlpha = 1;
+  for (const q of W.homing) { if (q.t < q.delay * 0.5) continue;      // soul motes on their way into Zero
+    g.fillStyle = 'rgba(0,168,150,.35)'; g.beginPath(); g.arc(q.x, q.y, q.size * 2.4, 0, 7); g.fill();
+    g.fillStyle = '#d9fff8'; g.beginPath(); g.arc(q.x, q.y, q.size, 0, 7); g.fill(); }
   g.textAlign = 'center';
   for (const f of G.floaters) {
     g.globalAlpha = clamp(Math.min(f.t * 3, f.life - f.t), 0, 1);
@@ -2414,7 +2668,11 @@ function renderPlay(g) {
   // darkness with light sources (Zero's eyes, lanterns, exit, ghosts, buttons, spikes)
   const fl = 1 + Math.sin(G.t * 7.3) * 0.03 + Math.sin(G.t * 13.1) * 0.02;
   const lights = [];
-  if (!p.dead) lights.push([p.x + p.w / 2, p.y + 10, 230 * fl, 0.95]);
+  if (!p.dead) lights.push([p.x + p.w / 2, p.y + 10, (230 + W.aura * 120) * fl, 0.95]);
+  for (const so of W.souls) if (!so.merged || so.mergeT < 1) lights.push([so.x, so.y - 24, 190, so.merged ? 0.5 : 0.85]);
+  if (W.souls.length) lights.push([W.door.x, W.door.y - 130, 200 + W.soulCount * 60 + (W.lock.open ? 160 : 0), 0.6 + W.soulCount * 0.1]);
+  if (W.wind) for (let y = W.wind.bottom - 40; y > W.wind.top; y -= 150) lights.push([W.wind.x + W.wind.w / 2, y, 150, 0.4]);
+  if (W.crack && !W.glassBroken) lights.push([W.crack.x, W.crack.y + W.crack.h / 2, 120, 0.55]);
   for (const gh of G.ghosts) lights.push([gh.x + gh.w / 2, gh.y + 12, 130, gh.active ? 0.6 : 0.3]);
   for (const c of W.checkpoints) lights.push([c.x + 14, c.y - 40, c.active ? 300 * fl : 110, c.active ? 0.95 : 0.4]);
   lights.push([W.door.x, W.door.y - 40, W.door.open ? 320 : 120, W.door.open ? 0.95 : 0.4]);
@@ -2451,6 +2709,9 @@ function renderPlay(g) {
   for (const l of W.lasers) if (l.live && l.box) drawBeamGlow(g, l, camX, camY);
   for (const c of W.cores) if (c.glow > 0.02) tealGlow(g, c.x - camX, c.y - camY, 50 + c.glow * 40, 0.1 + c.glow * 0.16);
   for (const k of W.keys) if (!k.got) tealGlow(g, k.x - camX, k.y - camY, 46, 0.16);
+  for (const so of W.souls) if (!so.merged) tealGlow(g, so.x - camX, so.y - 24 - camY, 60, 0.12 + Math.sin(G.t * 2 + so.id) * 0.03);
+  if (W.souls.length) tealGlow(g, W.door.x - camX, W.door.y - 120 - camY, 150, 0.05 + W.soulCount * 0.04 + (W.lock.open ? 0.1 : 0));
+  if (W.aura > 0 && !p.dead) tealGlow(g, p.x + p.w / 2 - camX, p.y + p.h / 2 - camY, 70, 0.16 * W.aura + Math.sin(G.t * 3) * 0.03);
   for (const m of W.monsters) if (nearCam(m.x, m.y)) {             // the red eyes
     const ex = m.x + m.w / 2 - camX + m.facing * 3, ey = m.y + 16 - camY, gr = g.createRadialGradient(ex, ey, 0, ex, ey, 46);
     gr.addColorStop(0, `rgba(255,40,50,${m.state === 'chase' ? 0.3 : 0.16})`); gr.addColorStop(1, 'rgba(255,40,50,0)'); g.fillStyle = gr; g.fillRect(ex - 46, ey - 46, 92, 92);
@@ -2476,7 +2737,7 @@ function renderPlay(g) {
   if (G.dialog && !G.complete) drawDialog(g, G.dialog);
   if (G.memo && !G.complete) drawDialog(g, G.memo, true);
   if (G.paused) drawPause(g);
-  if (G.complete) drawComplete(g);
+  if (G.complete) { if (L.ending) drawEndFade(g); else drawComplete(g); }
 }
 
 function drawBackdrop(g, camX, camY) {
@@ -2779,6 +3040,97 @@ function drawReflection(g, W) {
   for (const dx of [-4, 4]) { g.beginPath(); g.arc(mx + dx - f.facing * 3, f.y + 14, 1.3, 0, 7); g.fill(); }
   g.restore();
 }
+
+/* ---------- Trang V drawables ---------- */
+function drawFan(g, Wd) {
+  const F = ART.fan, x = Wd.fan.x, y = Wd.fan.y; if (!F) return;
+  g.save(); g.fillStyle = 'rgba(10,8,7,.55)'; g.beginPath(); g.ellipse(x, y + 2, F.w * 0.55, 7, 0, 0, 7); g.fill();
+  g.drawImage(F.c, x - F.w / 2, y - F.h + 4, F.w, F.h);
+  g.restore();
+}
+/* rising streaks that lean with the sway of the column */
+function drawWind(g, Wd) {
+  const H = Wd.bottom - Wd.top + 80, lean = windSway(Wd) / Wd.sway;
+  g.save(); g.lineCap = 'round';
+  for (let i = 0; i < 16; i++) {
+    const ph = (G.t * 0.55 + i * 0.37) % 1, y = Wd.bottom - ph * H, bx = Wd.x + 24 + ((i * 67) % (Wd.w - 48));
+    const x = bx + lean * 26 * (1 - ph * 0.3) + Math.sin(G.t * 3 + i) * 6, a = Math.sin(ph * Math.PI) * 0.5;
+    g.strokeStyle = `rgba(226,240,236,${a})`; g.lineWidth = 1.6 + (i % 3) * 0.6;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean * 14 + 6, y - 22, x + lean * 22, y - 46); g.stroke();
+  }
+  // a gust arrow at the top shows which way the column pushes
+  const ax = Wd.x + Wd.w / 2 + lean * 40, ay = Wd.top - 40;
+  g.strokeStyle = `rgba(226,240,236,${0.25 + Math.abs(lean) * 0.4})`; g.lineWidth = 2.5;
+  g.beginPath(); g.moveTo(ax - lean * 30, ay); g.lineTo(ax + lean * 30, ay); g.stroke();
+  g.restore();
+}
+function drawCrack(g, C) {
+  const cx = C.x + 2, cy = C.y + C.h / 2;
+  g.save(); g.strokeStyle = 'rgba(240,255,252,.9)'; g.lineWidth = 1.6; g.lineJoin = 'round';
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.3, len = 18 + hash2(i, 7) * 46;
+    g.beginPath(); g.moveTo(cx + 18, cy);
+    g.lineTo(cx + 18 + Math.cos(a) * len * 0.5 + (hash2(i, 3) - .5) * 8, cy + Math.sin(a) * len * 0.5);
+    g.lineTo(cx + 18 + Math.cos(a) * len * 0.4 + Math.cos(a) * 12, cy + Math.sin(a) * len); g.stroke();
+  }
+  g.fillStyle = `rgba(255,255,255,${0.5 + Math.sin(G.t * 4) * 0.25})`; g.beginPath(); g.arc(cx + 18, cy, 4, 0, 7); g.fill();
+  g.restore();
+}
+function drawCage(g, gt) {
+  const x0 = gt.x, x1 = gt.x + 110, y0 = gt.top, y1 = gt.bottom, open = condTrue(G.level, gt.cond);
+  g.save(); g.strokeStyle = 'rgba(28,24,20,.75)'; g.lineWidth = 2;
+  for (let x = x0 + 22; x < x1; x += 14) { g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }     // back bars
+  g.lineWidth = 3; g.beginPath(); g.moveTo(x0, y1 - 2); g.lineTo(x1, y1 - 2); g.stroke();
+  g.setLineDash([5, 3]); g.beginPath(); g.moveTo(x0 + 50, y0 - 40); g.lineTo(x0 + 50, 40); g.stroke(); g.setLineDash([]);
+  if (open) { g.fillStyle = COL.teal; g.beginPath(); g.arc(x0 + 10, y0 + 6, 3, 0, 7); g.fill(); }
+  g.restore();
+}
+/* a Past Self: a grey ink ghost that waits, looks at Zero, and dissolves into it */
+function drawSoul(g, so) {
+  const p = G.player;
+  if (so.merged && so.mergeT >= 1) return;
+  const k = so.merged ? 1 - so.mergeT : 1, bob = Math.sin(so.t * 2 + so.id) * 3, f = p.x + p.w / 2 >= so.x ? 1 : -1;
+  drawCharacter(g, 'ghost', so.x, so.y - 4 + bob - (1 - k) * 30, 'idle', Math.floor(so.t * 4) % 4, f, 0.8 * k, 1, so.t);
+  if (!so.merged) {
+    g.save(); g.textAlign = 'center'; g.font = `italic 13px ${FONT}`; g.fillStyle = 'rgba(200,230,226,.85)';
+    g.fillText(`Bản Thể · ${so.from}`, so.x, so.y - 62 + bob); g.restore();
+  }
+}
+/* the Central Gate: a stone arch with a sleeping portal and three soul padlocks */
+function drawSoulGate(g, W) {
+  const d = W.door, Lk = W.lock, n = W.soulCount, open = Lk.open, cx = d.x, fy = d.y, R = 96, top = fy - 210;
+  g.save();
+  // the portal inside the arch
+  g.beginPath(); g.moveTo(cx - R, fy); g.lineTo(cx - R, top); g.arc(cx, top, R, Math.PI, 0); g.lineTo(cx + R, fy); g.closePath();
+  const pg = g.createRadialGradient(cx, fy - 140, 10, cx, fy - 140, 190);
+  const lit = open ? 1 : n / 3 * 0.55;
+  pg.addColorStop(0, `rgba(${Math.round(30 + 170 * lit)},${Math.round(60 + 190 * lit)},${Math.round(56 + 180 * lit)},1)`);
+  pg.addColorStop(1, `rgba(10,${Math.round(30 + 90 * lit)},${Math.round(28 + 80 * lit)},1)`);
+  g.fillStyle = pg; g.fill();
+  g.save(); g.clip(); g.strokeStyle = `rgba(190,255,245,${0.12 + lit * 0.4})`; g.lineWidth = 2;
+  for (let i = 0; i < 7; i++) { const a = G.t * (0.5 + lit) + i * 0.9; g.beginPath(); g.arc(cx, fy - 140, 20 + i * 18, a, a + 1.6 + lit); g.stroke(); }
+  g.restore();
+  // the stone arch
+  g.lineWidth = 3; g.strokeStyle = COL.ink; g.fillStyle = '#4a4540';
+  g.beginPath(); g.moveTo(cx - R - 30, fy); g.lineTo(cx - R - 30, top); g.arc(cx, top, R + 30, Math.PI, 0); g.lineTo(cx + R + 30, fy);
+  g.lineTo(cx + R, fy); g.lineTo(cx + R, top); g.arc(cx, top, R, 0, Math.PI, true); g.lineTo(cx - R, fy); g.closePath(); g.fill(); g.stroke();
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(20,16,12,.6)';
+  for (let y = fy - 40; y > top; y -= 40) for (const s of [-1, 1]) { g.beginPath(); g.moveTo(cx + s * R, y); g.lineTo(cx + s * (R + 30), y); g.stroke(); }
+  for (let i = 1; i < 8; i++) { const a = Math.PI + i * Math.PI / 8; g.beginPath(); g.moveTo(cx + Math.cos(a) * R, top + Math.sin(a) * R); g.lineTo(cx + Math.cos(a) * (R + 30), top + Math.sin(a) * (R + 30)); g.stroke(); }
+  // three padlocks — one lights up per Self brought home; they burst together
+  if (Lk.broken < Lk.need) soulLockSpots(d).forEach(([lx, ly], i) => {
+    const on = i < n, sh = Lk.t >= 0 ? Math.sin(G.t * 60) * 2 : 0;
+    g.save(); g.translate(lx + sh, ly);
+    g.strokeStyle = on ? COL.teal : '#8d877c'; g.lineWidth = 3; g.beginPath(); g.arc(0, -10, 8, Math.PI, 0); g.stroke();
+    g.fillStyle = on ? '#2d6e66' : '#5c544c'; g.strokeStyle = COL.ink; g.lineWidth = 2; g.fillRect(-12, -10, 24, 20); g.strokeRect(-12, -10, 24, 20);
+    g.fillStyle = on ? '#bff5ec' : '#1a1614'; g.beginPath(); g.arc(0, -1, 3, 0, 7); g.fill(); g.fillRect(-1.2, 0, 2.4, 6);
+    g.restore();
+  });
+  g.restore();
+  g.save(); g.textAlign = 'center'; g.font = `bold 15px ${FONT}`; g.fillStyle = open ? '#bff5ec' : 'rgba(220,210,190,.9)';
+  g.fillText(open ? 'CỔNG TRUNG TÂM' : `KHÓA LINH HỒN  ${n} / 3`, cx, top - R - 44); g.restore();
+}
+
 /* ---------- Trang IV drawables ---------- */
 function drawGearHousing(g, gr) {        // dark slots in the rock the gears are pried back into
   const R = gr.r + 6;
@@ -2956,7 +3308,16 @@ function drawHUD(g) {
   // right panel
   const x = VIEW_W - 264; inkBox(g, x, 12, 250, 74);
   g.font = `bold 16px ${FONT}`; g.fillStyle = COL.ink; g.textAlign = 'left';
-  if (G.rec) {
+  if (L.noRecord) {                      // Trang V: the soul counter takes the place of the ghost panel
+    const W = G.level, n = W.soulCount, N = W.souls.length;
+    g.fillText('LINH HỒN ĐÃ HỢP NHẤT', x + 14, 34);
+    for (let i = 0; i < N; i++) { const cx = x + 26 + i * 30, on = i < n;
+      g.fillStyle = on ? COL.teal : 'rgba(28,28,28,.2)'; g.beginPath(); g.arc(cx, 52, 8, Math.PI, 0); g.lineTo(cx + 8, 60);
+      for (let j = 0; j < 4; j++) g.lineTo(cx + 8 - (j + 1) * 4, j % 2 ? 60 : 56); g.closePath(); g.fill();
+      g.strokeStyle = COL.ink; g.lineWidth = 1.2; g.stroke(); }
+    g.font = `bold 20px ${FONT}`; g.fillStyle = n >= N ? COL.teal : COL.ink; g.textAlign = 'right'; g.fillText(`${n} / ${N}`, x + 236, 60);
+    g.textAlign = 'left'; g.font = `14px ${FONT}`; g.fillStyle = '#7a1f27'; g.fillText('[Backspace] Hồi sinh tại Đèn', x + 14, 80);
+  } else if (G.rec) {
     const blink = Math.sin(G.t * 10) > 0; g.fillStyle = blink ? COL.red : '#8a2a32';
     g.beginPath(); g.arc(x + 18, 31, 6, 0, 7); g.fill();
     g.fillStyle = COL.ink; g.fillText(`ĐANG GHI  ${(REC_MAX - G.rec.t).toFixed(1)}s`, x + 32, 36);
@@ -2975,7 +3336,8 @@ function drawHUD(g) {
   g.fillStyle = 'rgba(216,185,138,.85)'; g.fillText(`✎ Ký ức ${G.stats.memories}/${G.level.memories.length}`, VIEW_W - 92, 104);
   const ha = clamp(30 - G.stats.time, 0, 1);       // controls hint fades after 30 s
   if (ha > 0 && !G.dialog) {
-    g.globalAlpha = ha; g.font = `14px ${FONT}`; const hint = 'A/D di chuyển · W/Space nhảy · R Bóng Ma · Backspace hồi sinh · Esc tạm dừng';
+    g.globalAlpha = ha; g.font = `14px ${FONT}`; let hint = 'A/D di chuyển · W/Space nhảy · R Bóng Ma · Backspace hồi sinh · Esc tạm dừng';
+    if (L.noRecord) hint = 'A/D di chuyển · W/Space nhảy · Backspace hồi sinh · Esc tạm dừng';
     const hw = g.measureText(hint).width; g.fillStyle = 'rgba(203,192,173,.9)'; g.fillRect(12, VIEW_H - 32, hw + 20, 22);
     g.fillStyle = 'rgba(28,28,28,.75)'; g.textAlign = 'left'; g.fillText(hint, 22, VIEW_H - 16); g.globalAlpha = 1;
   }
@@ -2983,6 +3345,7 @@ function drawHUD(g) {
   g.restore();
   if (G.level.sync) drawSyncHUD(g);
   if (G.level.keys.length) drawKeysHUD(g);
+  if (G.rLock) drawRLockHUD(g);
   drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, VIEW_H - 34);
 }
 /* Trang III: energy cores + the rhythm bar counting down to the replay's press */
@@ -3017,6 +3380,25 @@ function drawSyncHUD(g) {
     if (best.r <= 0 && best.gh.beat !== 0) { best.gh.beat = 0; AudioSys.play('beatHi'); }
     const L = W.L; if (L.events && L.events.firstReplayBeat && !W.events.firstReplayBeat) { W.events.firstReplayBeat = true; say(SPEAKER.voice, L.events.firstReplayBeat, 'voice', 4); }
   }
+  g.restore();
+}
+/* Trang V: [R] is locked — red/grey plate under the page title; it shakes when R is pressed */
+function drawRLockHUD(g) {
+  const sh = G.rLock.shake, dx = sh ? Math.sin(G.t * 90) * 6 * sh / 0.45 : 0, x = 12 + dx, y = 52;
+  g.save(); inkBox(g, x, y, 300, 30, sh > 0 ? 'rgba(170,70,74,.96)' : 'rgba(150,142,132,.95)');
+  g.fillStyle = '#1C1C1C'; g.fillRect(x + 10, y + 6, 20, 18); g.strokeStyle = '#E63946'; g.lineWidth = 2; g.strokeRect(x + 10, y + 6, 20, 18);
+  g.fillStyle = '#E63946'; g.font = `bold 13px ${FONT}`; g.textAlign = 'center'; g.fillText('R', x + 20, y + 20);
+  g.strokeStyle = '#E63946'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 8, y + 26); g.lineTo(x + 32, y + 4); g.stroke();
+  g.textAlign = 'left'; g.font = `bold 15px ${FONT}`; g.fillStyle = sh > 0 ? '#2a0d10' : '#7a1f27';
+  g.fillText('KHÓA — KHÔNG THỂ NHÂN BẢN', x + 40, y + 20);
+  g.restore();
+}
+/* Trang V → the ending: the page bleaches to clean cream paper */
+function drawEndFade(g) {
+  const a = clamp((G.complete.t - 0.2) / 1.5, 0, 1);
+  g.save(); g.fillStyle = `rgba(244,239,230,${a})`; g.fillRect(0, 0, VIEW_W, VIEW_H);
+  g.globalAlpha = a * 0.25; g.strokeStyle = 'rgba(30,40,50,.5)'; g.lineWidth = 1;
+  for (let y = 20; y < VIEW_H; y += 34) { g.beginPath(); g.moveTo(0, y); g.lineTo(VIEW_W, y); g.stroke(); }
   g.restore();
 }
 /* Trang IV: keys collected for the triple lock */
@@ -3066,7 +3448,7 @@ function drawPause(g) {
   g.fillStyle = 'rgba(9,7,6,.8)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.save(); g.textAlign = 'center'; g.fillStyle = GLOOM.text; g.font = `bold 44px ${FONT_T}`; g.fillText('Tạm Dừng', VIEW_W / 2, VIEW_H / 2 - 10);
   g.font = `18px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục · [M] bật/tắt nhạc', VIEW_W / 2, VIEW_H / 2 + 26);
-  g.fillText('Chọn trang nhanh: [1] Trang I · [2] Trang II · [3] Trang III · [4] Trang IV', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
+  g.fillText('Chọn trang nhanh: [1] I · [2] II · [3] III · [4] IV · [5] V', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
 }
 function drawButton(g, x, y, w, h, label, hot) {
   inkBox(g, x, y, w, h, hot ? 'rgba(150,200,188,.96)' : GLOOM.parchment);
@@ -3166,6 +3548,12 @@ function renderTitle(g) {
 function renderCutscene(g) {
   const C = G.cut, t = G.menuT;
   drawPaper(g, 0, 0); drawFog(g, t * 10, 0, t, 1.5);
+  const rv = C.lines[C.idx] && C.lines[C.idx].reveal;
+  if (rv) {                               // Trang V: the voice was Zero all along — its silhouette rises behind the words
+    const k = clamp(C.chars / C.lines[C.idx].text.length, 0, 1);
+    drawCharacter(g, 'zero', VIEW_W / 2, VIEW_H + 60, 'idle', 0, 1, 0.1 + k * 0.18, 6.5, t);
+    drawCharacter(g, 'ghost', VIEW_W / 2 + 14, VIEW_H + 60, 'idle', 0, -1, 0.05 + k * 0.1, 6.5, t);
+  }
   drawLighting(g, 0, 0, [[VIEW_W / 2, 250, 700, 0.85], [VIEW_W / 2, VIEW_H - 90, 200, 0.9]], 0.62);
   drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center';
@@ -3217,6 +3605,153 @@ function renderNext(g) {
   g.restore(); g.drawImage(vignette, 0, 0);
   drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, VIEW_H - 34);
 }
+
+/* ---------- the ending ---------- */
+function startEnding() {
+  const s = G.stats; let total = s.ghosts;
+  try { const k = 'chronoInk.story', st = JSON.parse(localStorage.getItem(k) || '{}');
+    st.page5 = { ghosts: 0, memories: s.memories, time: Math.round(s.time), souls: G.level.soulCount };
+    localStorage.setItem(k, JSON.stringify(st));
+    total = [1, 2, 3, 4].reduce((a, i) => a + ((st['page' + i] && st['page' + i].ghosts) || 0), 0); } catch (e) { /* no storage */ }
+  G.scene = 'ending'; G.menuT = 0; AudioSys.mode('title'); AudioSys.play('merge');
+  G.end = { phase: 'lines', idx: 0, chars: 0, hold: 0, ft: 0, sel: 0, choose: false, total, btns: [] };
+}
+const END_FINAL_BUTTONS = 5.0;          // seconds into the final frame before the buttons answer
+function updateEnding(dt) {
+  const E = G.end;
+  if (E.phase === 'lines') {
+    const line = ENDING_LINES[E.idx];
+    if (Input.pressed('pause')) { E.phase = 'final'; E.ft = 0; return; }
+    if (E.chars < line.length) { const c0 = Math.floor(E.chars / 2); E.chars += dt * 34; if (Math.floor(E.chars / 2) !== c0) AudioSys.play('type');
+      if (Input.pressed('skip') || Input.pressed('confirm')) E.chars = line.length; }
+    else { E.hold += dt;
+      if (Input.pressed('skip') || Input.pressed('confirm') || E.hold > 6) { AudioSys.play('ui'); E.idx++; E.chars = 0; E.hold = 0;
+        if (E.idx >= ENDING_LINES.length) { E.phase = 'final'; E.ft = 0; AudioSys.play('sync'); } } }
+    return;
+  }
+  E.ft += dt;
+  if (E.ft < END_FINAL_BUTTONS) { if (Input.pressed('confirm') || Input.pressed('skip') || Input.pressed('pause')) E.ft = END_FINAL_BUTTONS; return; }
+  if (E.choose) { if (Input.pressed('pause')) { E.choose = false; AudioSys.play('ui'); } return; }
+  if (Input.pressed('left')) { E.sel = 0; AudioSys.play('type'); }
+  if (Input.pressed('right')) { E.sel = 1; AudioSys.play('type'); }
+  for (const b of E.btns) if (mouse.click && mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) { E.sel = b.i; endAction(b.i); return; }
+  if (Input.pressed('confirm') || Input.pressed('skip')) endAction(E.sel);
+  else if (Input.pressed('pause')) { G.scene = 'title'; AudioSys.mode('title'); }
+}
+function endAction(i) {
+  AudioSys.play('ui');
+  if (i === 0) startIntro(); else G.end.choose = true;
+}
+/* the arch the ink blooms into: outline point for u in [0, 1] (left foot → over the top → right foot) */
+function endArchPoint(u) {
+  const cx = VIEW_W / 2, R = 86, base = 440, top = 300, side = base - top, arc = Math.PI * R, L = side * 2 + arc, d = u * L;
+  if (d < side) return [cx - R, base - d];
+  if (d < side + arc) { const a = Math.PI + (d - side) / R; return [cx + Math.cos(a) * R, top + Math.sin(a) * R]; }
+  return [cx + R, top + (d - side - arc)];
+}
+function renderEnding(g) {
+  const E = G.end, t = G.menuT;
+  G.chips = [];                           // only the page picker (below) may answer clicks here
+  // clean cream paper
+  g.fillStyle = '#F4EFE6'; g.fillRect(0, 0, VIEW_W, VIEW_H);
+  g.save(); g.strokeStyle = 'rgba(30,40,50,.08)'; g.lineWidth = 1;
+  for (let y = 20; y < VIEW_H; y += 34) { g.beginPath(); g.moveTo(0, y); g.lineTo(VIEW_W, y); g.stroke(); }
+  g.strokeStyle = 'rgba(160,40,48,.22)'; g.beginPath(); g.moveTo(90, 0); g.lineTo(90, VIEW_H); g.stroke(); g.restore();
+  const zx = VIEW_W / 2, zy = 440;
+  if (E.phase === 'lines') {
+    g.save(); g.textAlign = 'center';
+    let y = 110;
+    for (let i = Math.max(0, E.idx - 2); i <= E.idx && i < ENDING_LINES.length; i++) {
+      const full = ENDING_LINES[i], shown = i < E.idx ? full : full.slice(0, Math.floor(E.chars)), old = i < E.idx;
+      g.font = `italic 24px ${FONT}`; g.fillStyle = old ? 'rgba(28,28,28,.42)' : COL.ink;
+      let left = shown.length; for (const ln of wrapText(g, full, 760)) { if (left > 0) g.fillText(ln.slice(0, left), VIEW_W / 2, y); left -= ln.length + 1; y += 32; }
+      y += 24;
+    }
+    g.fillStyle = 'rgba(0,120,108,.08)'; g.beginPath(); g.ellipse(zx, zy + 2, 60, 9, 0, 0, 7); g.fill();
+    drawCharacter(g, 'zero', zx, zy, 'idle', Math.floor(t * 5) % 4, 1, 1, 1.6, t);
+    const tg = g.createRadialGradient(zx, zy - 34, 0, zx, zy - 34, 70); tg.addColorStop(0, 'rgba(0,168,150,.18)'); tg.addColorStop(1, 'rgba(0,168,150,0)');
+    g.fillStyle = tg; g.fillRect(zx - 70, zy - 104, 140, 140);
+    const done = E.chars >= ENDING_LINES[E.idx].length;
+    g.font = `15px ${FONT}`; g.fillStyle = `rgba(60,52,44,${done ? 0.55 + Math.sin(t * 5) * 0.3 : 0.4})`;
+    g.fillText(done ? '[Space] tiếp tục  ·  [Esc] tới trang cuối' : '[Space] hiện nhanh', VIEW_W / 2, VIEW_H - 18);
+    g.restore(); return;
+  }
+  const f = E.ft;
+  // 1. Zero stretches and unravels into ink strokes that draw the outline of a door
+  const zA = clamp(1 - (f - 0.6) / 1.2, 0, 1);
+  if (zA > 0) drawCharacter(g, 'zero', zx, zy, f > 0.3 ? 'jump' : 'idle', 0, 1, zA, 1.6 + (1 - zA) * 0.5, t);
+  const N = 22;
+  g.save(); g.lineCap = 'round'; g.strokeStyle = COL.ink;
+  for (let i = 0; i < N; i++) {
+    const k = clamp((f - 0.5 - i * 0.045) / 1.3, 0, 1); if (k <= 0) continue;
+    const [tx, ty] = endArchPoint(i / (N - 1)), sx = zx, sy = zy - 36, side = i < N / 2 ? -1 : 1;
+    const c1x = sx + side * (40 + hash2(i, 5) * 60), c1y = sy - 60 - hash2(i, 6) * 80;
+    const fade = clamp(1 - (f - 3.2) / 1.2, 0, 1); if (fade <= 0) continue;
+    g.globalAlpha = fade; g.lineWidth = 1.5 + hash2(i, 8) * 2.5; g.beginPath(); g.moveTo(sx, sy);
+    const n = Math.max(2, Math.round(24 * k));
+    for (let j = 1; j <= n; j++) { const u = (j / 24), a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u;
+      g.lineTo(a * sx + b * c1x + c * tx, a * sy + b * c1y + c * ty); }
+    g.stroke();
+  }
+  g.restore();
+  // 2. the door: an arch of thick ink, filled with teal light
+  const dk = clamp((f - 1.6) / 1.4, 0, 1), lk = clamp((f - 2.4) / 1.6, 0, 1);
+  if (lk > 0) {
+    g.save(); g.beginPath(); g.moveTo(zx - 86, 440); g.lineTo(zx - 86, 300); g.arc(zx, 300, 86, Math.PI, 0); g.lineTo(zx + 86, 440); g.closePath(); g.clip();
+    const gr = g.createRadialGradient(zx, 360, 4, zx, 360, 190);
+    gr.addColorStop(0, `rgba(235,255,250,${lk})`); gr.addColorStop(0.45, `rgba(79,209,191,${0.85 * lk})`); gr.addColorStop(1, `rgba(0,168,150,${0.75 * lk})`);
+    g.fillStyle = gr; g.fillRect(zx - 90, 200, 180, 245);
+    g.strokeStyle = `rgba(255,255,255,${0.35 * lk})`; g.lineWidth = 2;
+    for (let i = 0; i < 6; i++) { const yy = 440 - ((t * 40 + i * 40) % 240); g.beginPath(); g.moveTo(zx - 60 + i * 20, yy); g.lineTo(zx - 50 + i * 20, yy - 24); g.stroke(); }
+    g.restore();
+    g.save(); g.globalCompositeOperation = 'lighter';         // rays of the real world leaking out
+    for (let i = 0; i < 14; i++) { const a = -Math.PI / 2 + (i - 6.5) * 0.2 + Math.sin(t * 0.7 + i) * 0.03, len = 220 + hash2(i, 2) * 160;
+      const rg = g.createLinearGradient(zx, 350, zx + Math.cos(a) * len, 350 + Math.sin(a) * len);
+      rg.addColorStop(0, `rgba(0,168,150,${0.16 * lk})`); rg.addColorStop(1, 'rgba(0,168,150,0)');
+      g.strokeStyle = rg; g.lineWidth = 10 + hash2(i, 4) * 14; g.beginPath(); g.moveTo(zx, 350); g.lineTo(zx + Math.cos(a) * len, 350 + Math.sin(a) * len); g.stroke(); }
+    g.restore();
+  }
+  if (dk > 0) {
+    g.save(); g.strokeStyle = COL.ink; g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); const steps = Math.round(60 * dk);
+    for (let j = 0; j <= steps; j++) { const [x, y] = endArchPoint(j / 60); j ? g.lineTo(x + (hash2(j, 1) - .5) * 1.5, y) : g.moveTo(x, y); }
+    g.stroke(); g.lineWidth = 2; g.beginPath(); g.moveTo(zx - 120, 442); g.lineTo(zx + 120, 442); g.stroke(); g.restore();
+  }
+  for (let i = 0; i < 26; i++) {            // motes drifting up from the threshold
+    const ph = (t * 0.25 + hash2(i, 11)) % 1, x = zx + (hash2(i, 12) - .5) * 200 + Math.sin(t + i) * 10, y = 440 - ph * 300;
+    g.fillStyle = `rgba(0,168,150,${Math.sin(ph * Math.PI) * 0.6 * lk})`; g.beginPath(); g.arc(x, y, 1.5 + hash2(i, 13) * 2, 0, 7); g.fill();
+  }
+  // 3. the title, the farewell, the buttons
+  const ta = clamp((f - 3.4) / 1.2, 0, 1);
+  if (ta > 0) {
+    g.save(); g.globalAlpha = ta; drawInkTitle(g, 'Chrono Ink', VIEW_W / 2, 92, 76);
+    g.textAlign = 'center'; g.font = `bold 20px ${FONT}`; g.fillStyle = COL.ink;
+    g.fillText('HẾT — CẢM ƠN BẠN ĐÃ ĐỒNG HÀNH CÙNG ZERO', VIEW_W / 2, 150);
+    g.font = `italic 16px ${FONT}`; g.fillStyle = 'rgba(0,110,98,.9)';
+    g.fillText(E.total > 0 ? `${E.total} Bóng Ma đã bị bỏ lại trên hành trình — và tất cả đã được đón về.` : 'Mọi bản thể đã được đón về.', VIEW_W / 2, 178);
+    g.restore();
+  }
+  E.btns = [];
+  const ba = clamp((f - 4.2) / 0.8, 0, 1);
+  if (ba > 0 && !E.choose) {
+    g.save(); g.globalAlpha = ba;
+    [['CHƠI LẠI TỪ ĐẦU', VIEW_W / 2 - 250], ['CHỌN MÀN', VIEW_W / 2 + 20]].forEach(([label, bx], i) => {
+      const by = 470, bw = 230, bh = 48, hot = mouse.x >= bx && mouse.x <= bx + bw && mouse.y >= by && mouse.y <= by + bh;
+      if (hot && f >= END_FINAL_BUTTONS) E.sel = i;
+      drawButton(g, bx, by, bw, bh, label, E.sel === i);
+      E.btns.push({ x: bx, y: by, w: bw, h: bh, i });
+    });
+    g.textAlign = 'center'; g.font = `13px ${FONT}`; g.fillStyle = 'rgba(60,52,44,.6)';
+    g.fillText('←/→ chọn · Enter xác nhận · Esc về màn hình chính', VIEW_W / 2, 532); g.restore();
+  }
+  if (E.choose) {
+    g.save(); inkBox(g, VIEW_W / 2 - 230, 455, 460, 78, 'rgba(232,222,204,.97)');
+    g.textAlign = 'center'; g.font = `bold 16px ${FONT}`; g.fillStyle = COL.ink; g.fillText('Chọn trang để chơi lại', VIEW_W / 2, 478);
+    g.restore();
+    drawLevelChips(g, VIEW_W / 2 - LEVELS.length * 58 / 2 + 3, 494);
+    g.save(); g.textAlign = 'center'; g.font = `12px ${FONT}`; g.fillStyle = 'rgba(60,52,44,.7)'; g.fillText('phím 1–5 hoặc bấm chọn · Esc quay lại', VIEW_W / 2, 528); g.restore();
+  }
+}
 function renderLoading(g) {
   g.fillStyle = '#14110e'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.fillStyle = GLOOM.text; g.font = `italic 22px ${FONT}`; g.textAlign = 'center';
@@ -3231,7 +3766,7 @@ function tick(dt) {
   G.menuT += dt;
   if (Input.pressed('mute')) AudioSys.toggleMute();
   if (G.scene !== 'loading') {
-    const ci = chipClicked(), want = Input.pressed('lv1') ? 0 : Input.pressed('lv2') ? 1 : Input.pressed('lv3') ? 2 : Input.pressed('lv4') ? 3 : ci;
+    const ci = chipClicked(); let want = ci; for (let i = 0; i < LEVELS.length; i++) if (Input.pressed('lv' + (i + 1))) want = i;
     if (want >= 0) { jumpToLevel(want); Input.clear(); mouse.click = false; return; }
   }
   switch (G.scene) {
@@ -3247,6 +3782,7 @@ function tick(dt) {
       break;
     }
     case 'play': updatePlay(dt); AudioSys.recording(!!G.rec && !G.paused); break;
+    case 'ending': updateEnding(dt); break;
     case 'next':
       if (Input.pressed('confirm')) startLevel(LEVELS[LEVELS.length - 1]);
       else if (Input.pressed('pause')) { G.scene = 'title'; AudioSys.mode('title'); }
@@ -3265,6 +3801,7 @@ function render() {
   else if (G.scene === 'cutscene') renderCutscene(ctx);
   else if (G.scene === 'play') renderPlay(ctx);
   else if (G.scene === 'next') renderNext(ctx);
+  else if (G.scene === 'ending') renderEnding(ctx);
   ctx.restore();
 }
 let last = performance.now(), acc = 0, manual = false;
@@ -3305,12 +3842,14 @@ async function boot() {
 
 /* test / automation hooks */
 window.CHRONO = {
-  G, ART, LEVEL1, LEVEL2, LEVEL3, LEVEL4, LEVELS, PHYS, DT, JAM_TIME, GLITCH,
+  G, ART, LEVEL1, LEVEL2, LEVEL3, LEVEL4, LEVEL5, LEVELS, PHYS, DT, JAM_TIME, GLITCH,
   manual(on) { manual = !!on; },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   hold(a, on) { if (on) virtualHeld.add(a); else virtualHeld.delete(a); },
   tap(a) { pressQ.add(a); },
   startLevel(n = 1) { startLevel(LEVELS[n - 1]); },
+  pageIntro(n = 1) { startPageIntro(LEVELS[n - 1]); },
+  ending() { startEnding(); },
   vector() { buildVectorArt(); ART.mode = 'vector'; },
   render, AudioSys
 };

@@ -42,7 +42,7 @@ Mỗi trang mới phải bám theo đây để mạch truyện thống nhất v�
 | II — Bậc Thang Của Những Kẻ Đã Khuất | Zero đứng lên vai chính mình để leo; "những kẻ đã khuất" là các nét bị tẩy | "...ngươi đang giẫm lên ta..." | Người Vẽ tẩy đi hình một người bạn, vẽ lại mãi không xong |
 | III — Điệu Vũ Nghịch Lý | Bóng Ma bên tháp kia di chuyển như soi gương — ai mới là bản gốc? | gọi tên "...Zero..." | Người Vẽ viết: "ta ghét nhìn mình trong gương" |
 | IV — Lời Nguyền Lặp Lại | Glitch sinh ra từ các vệt tẩy, đuổi theo vết mực. Giọng nói gọi nó là "tay sai của Kẻ Xóa Sổ" | dồn dập, van xin | trang cuối của Người Vẽ trước khi bỏ sổ |
-| V — Điểm Hội Tụ | Không có ai. Giọng nói lộ diện: "Ta là ngươi". [R] khóa. 3 Bóng Ma Quá Khứ **phát lại đúng chuyển động người chơi đã ghi** ở các trang trước. Hợp nhất 3/3 → bước ra | im lặng, rồi cảm ơn | ghép đủ: lời hứa của Người Vẽ được Zero hoàn thành |
+| V — Điểm Hội Tụ | Không có Kẻ Xóa Sổ nào cả: mỗi lần bấm [R] là một mảnh linh hồn bị bỏ lại. Giọng nói lộ diện: "Ta là ngươi". [R] khóa. Zero tự vượt Hố Gai, Tháp Gió và Tường Kính để đón 3 Bản Thể Quá Khứ (Trang I, II, III & IV). Hợp nhất 3/3 → Cổng Trung Tâm mở → Ending: "Nhưng không có dấu chân cũ, làm sao có bước đi mới?" | im lặng, rồi cảm ơn: "Cảm ơn vì đã quay lại..." | ghép đủ: Người Vẽ không vẽ lại từ đầu nữa mà vẽ tiếp từ những nét hỏng |
 
 ## 5. Nguyên tắc viết
 
