@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>CHRONO INK — Mực Thời Gian</title>
-<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Keys 1 and 2 jump between pages.">
+<meta name="claude:search" content="CHRONO INK (Mực Thời Gian) is a 2D time-loop puzzle platformer played with the keyboard, in Vietnamese. You guide Zero, a living ink drop, across dark, smoke-stained sketchbook pages lit by lanterns, set to a gloomy music-box score; torn notes and whispering ghosts slowly reveal the story. Press R to record five seconds of movement that replay as a grey ink ghost who holds buttons, weighs down seesaws and serves as a platform. Page I has an elevator, a spike-pit seesaw and a double-gated exit. Page II petrifies ghosts into steps: stack two to scale a sheer wall, push a stone block under a corrosive red ink fall, and balance a weighted seesaw to reach a door button. Page III splits two mirrored towers with a glass wall: rewinding rewinds the whole world, red laser turrets and retracting wall spikes run on a rhythm, a ghost in one tower holds a lever that lowers a ledge in the other, and two energy-core buttons on opposite summits must be pressed in the same beat to shatter the wall and open the exit. Keys 1, 2 and 3 jump between pages.">
 <style>
 /*__FONTS__*/
   html,body{margin:0;height:100%;background:#1C1C1C;overflow:hidden;}
@@ -19,13 +19,14 @@
 /* =====================================================================
    CHRONO INK — Mực Thời Gian
    Single-file HTML5 Canvas game.
-   Trang I: "Đường Cong Ký Ức" · Trang II: "Bậc Thang Của Những Kẻ Đã Khuất".
+   Trang I: "Đường Cong Ký Ức" · Trang II: "Bậc Thang Của Những Kẻ Đã Khuất"
+   · Trang III: "Điệu Vũ Nghịch Lý".
    ===================================================================== */
 const ASSET_SRC = {
   zero:  "__ASSET_ZERO__",
   ghost: "__ASSET_GHOST__",
   tiles: "__ASSET_TILES__",
-  traps: "__ASSET_TRAPS__"     // Ảnh 4 — expanded trap sheet (ink fall, gear, mace, laser, fan, Glitch)
+  traps: "__ASSET_TRAPS__"     // Ảnh 4 — expanded trap sheet (ink fall, gear, mace, laser turret, fan, Glitch)
 };
 
 (() => {
@@ -59,6 +60,12 @@ const INK_SPEED = 1600;             // how fast an ink fall's head / tail travel
 const STONE_CORRODE = 3.6;          // seconds a stone survives under a running ink fall
 const GHOST_CORRODE = 1.1;          // seconds a ghost survives under a running ink fall
 const W_ZERO = 1, W_GHOST = 0.5, W_STONE = 2;   // seesaw weights (Trang II): ghosts are light as ash
+// Trang III mechanics
+const SYNC_WIN = 0.3;               // two energy-core buttons must go down within this many seconds of each other
+const LASER_WARN = 0.45;            // a cycling laser flickers this long before it fires
+const SPIKE_WARN = 0.35;            // retracting wall spikes rattle this long before they shoot out
+const SPIKE_TIME = 0.12;            // seconds to shoot out / pull back
+const SPIKE_LETHAL = 0.35;          // extension fraction from which the spikes hurt
 
 /* ------------------------------------------------------------------ *
  * 1. UTILS
@@ -100,7 +107,7 @@ const KEYMAP = {
   KeyW:'jump', ArrowUp:'jump', Space:'jump',
   KeyR:'rec', Backspace:'respawn', Enter:'confirm', NumpadEnter:'confirm',
   Escape:'pause', Backquote:'debug', KeyM:'mute',
-  Digit1:'lv1', Digit2:'lv2', Numpad1:'lv1', Numpad2:'lv2'      // quick page select (testing)
+  Digit1:'lv1', Digit2:'lv2', Digit3:'lv3', Numpad1:'lv1', Numpad2:'lv2', Numpad3:'lv3'   // quick page select (testing)
 };
 const heldCodes = new Set();
 const virtualHeld = new Set();     // used by the test API
@@ -148,10 +155,13 @@ const TILE_RECTS = {
   lantern: [832,797,128,172]
 };
 // Ảnh 4 — row 2, col 1: red ink pipe. Pipe body (mouth on the right) and the splash pool.
+//          row 2, col 2: laser turret on a stone plinth (barrel pointing right; the drawn beam is cut off).
 const TRAP_RECTS = {
   inkPipe: [100, 392, 92, 100],
-  inkSplash: [110, 590, 330, 110]
+  inkSplash: [110, 590, 330, 110],
+  turret: [577, 466, 220, 182], turretMuzzle: [220, 46]     // muzzle point, relative to the crop
 };
+const TURRET_W = 60;                // world width of a laser turret
 
 function loadImage(src) {
   return new Promise((res, rej) => {
@@ -287,7 +297,23 @@ function buildSpriteArt(sheets) {
     const [sx, sy, sw, sh] = TRAP_RECTS.inkSplash, spw = 100, sph = spw * sh / sw;
     const sc = crop(X, sx, sy, sw, sh, spw * RES, sph * RES); grade(sc, 0.86, 0.95);
     ART.traps = { pipe: { c: pc, w: ph * k, h: pw * k }, splash: { c: sc, w: spw, h: sph } };
+    // laser turret (Trang III), barrel pointing +x; mx,my = muzzle in world units
+    const [tx, ty, tw, th] = TRAP_RECTS.turret, tk = TURRET_W / tw;
+    const tc = crop(X, tx, ty, tw, th, TURRET_W * RES, th * tk * RES); grade(tc, 0.84, 0.7);
+    ART.turret = { c: tc, w: TURRET_W, h: th * tk, mx: TRAP_RECTS.turretMuzzle[0] * tk, my: TRAP_RECTS.turretMuzzle[1] * tk };
   }
+  if (!ART.turret) ART.turret = vectorTurret();
+}
+/* procedural laser turret (vector mode / no trap sheet): same layout as the sprite */
+function vectorTurret() {
+  const w = TURRET_W, h = 50, c = mkCanvas(w * RES, h * RES), g = c.getContext('2d'); g.scale(RES, RES);
+  g.strokeStyle = COL.ink; g.lineWidth = 1.6; g.lineJoin = 'round';
+  g.fillStyle = '#6d6862'; g.fillRect(6, 40, 44, 9); g.strokeRect(6, 40, 44, 9);         // plinth
+  g.fillStyle = '#4e4a46'; g.beginPath(); g.moveTo(18, 40); g.lineTo(22, 22); g.lineTo(32, 22); g.lineTo(36, 40); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#5b5650'; g.fillRect(8, 6, 34, 18); g.strokeRect(8, 6, 34, 18);           // housing
+  g.fillStyle = '#3f3b38'; g.fillRect(42, 8, 16, 11); g.strokeRect(42, 8, 16, 11);         // barrel
+  g.fillStyle = COL.red; g.beginPath(); g.arc(57, 13.5, 3.4, 0, 7); g.fill();
+  return { c, w, h, mx: 60, my: 13.5 };
 }
 
 /* ---------- vector fallback art (crisp, no image access needed) ---------- */
@@ -327,7 +353,7 @@ function buildVectorArt() {
     g.lineWidth = 0.9; g.beginPath(); g.moveTo(8, 18); g.lineTo(18, 24); g.lineTo(15, 36); g.moveTo(26, 14); g.lineTo(32, 28); g.stroke();
     return c;
   })();
-  ART.traps = null;
+  ART.traps = null; ART.turret = vectorTurret();
   const vprop = (ww, wh, fn, sink = 0) => { const c = mkCanvas(ww * RES, wh * RES), g = c.getContext('2d'); g.scale(RES, RES); fn(g, ww, wh); return { c, w: ww, h: wh, sink }; };
   const door = open => (g, w, h) => {
     g.lineJoin = 'round';
@@ -701,7 +727,135 @@ const LEVEL2 = {
         : 'Đừng đếm những bậc thang. Trang III đang chờ: ở đó, có kẻ bắt chước từng bước ngươi đi.' }
   ]
 };
-const LEVELS = [LEVEL1, LEVEL2];
+/* ------------------------------------------------------------------ *
+ * 6d. LEVEL 3 DATA — "TRANG III: ĐIỆU VŨ NGHỊCH LÝ" (3200 × 1400)
+ * ------------------------------------------------------------------ *
+ *  Two mirrored towers, split by a glass wall over a spike abyss.
+ *  New rules on this page:
+ *   · Rewinding rewinds the WORLD too (clock, lasers, spikes, lifts, older
+ *     ghosts, buttons): a replay meets exactly the world it was recorded in.
+ *   · Paradox: if a ghost touches a live laser, Zero dissolves as well.
+ *   · Energy cores: N1 (left summit) and N2 (right summit) must go down
+ *     within SYNC_WIN seconds of each other — then the glass wall falls.
+ *  Zone 1  lift (hold A1) → horizontal laser corridor (2 s on / 1.5 s off)
+ *  Zone 2  ghost 1 holds lever G in the LEFT tower (lowers ledge P in the
+ *          right tower), ghost 2 holds B1 (laser curtain off); Zero climbs
+ *          the shaft between out-of-phase wall spikes (1.5 s out / 1.5 s in).
+ *  Zone 3  ghost runs right → left over the bridge to N1 (~4.2 s), Zero hops
+ *          onto N2 in the same beat.
+ * ------------------------------------------------------------------ */
+const LEVEL3 = {
+  id: 3, page: 'Trang III', roman: 'III', title: 'Điệu Vũ Nghịch Lý', W: 3200, H: 1400,
+  start: { x: 120, y: 1320 },
+  maxGhosts: 2, freeze: 8, loopWorld: true,
+  solids: [
+    [0, 0, 40, 1400], [3160, 0, 40, 1400],     // world borders
+    // ---- left tower ----
+    [40, 1320, 1160, 80],                      // ground floor (start, A1)
+    [1120, 760, 80, 560],                      // east wall of the lift shaft (laser Z1 is set into it)
+    [40, 840, 800, 120],                       // middle floor, west room (Đèn 1)
+    [840, 880, 160, 80],                       // laser corridor floor (a trench between lift and room)
+    [840, 640, 360, 120],                      // upper floor U (lever G) = corridor ceiling
+    [680, 740, 80, 40],                        // step up to U
+    [40, 240, 1160, 40],                       // left summit (N1)
+    // ---- the abyss ----
+    [1200, 1360, 800, 40],                     // abyss floor (spikes)
+    [1200, 640, 800, 40],                      // catwalk through the glass wall
+    [1200, 240, 800, 40],                      // summit bridge (exit door in the middle)
+    // ---- right tower ----
+    [2000, 640, 1160, 760],                    // base (room A floor)
+    [2000, 280, 40, 280],                      // west wall above the catwalk opening
+    [2000, 240, 560, 40],                      // right summit (Đèn 2, N2)
+    [2400, 280, 160, 240],                     // corridor ceiling / west wall of the spike shaft
+    [2400, 600, 360, 40],                      // corridor + shaft floor
+    [2760, 240, 400, 400],                     // east wall of the shaft
+    [2680, 480, 80, 40],                       // shaft ledge E1
+    [2240, 160, 80, 80]                        // dais of N2
+  ],
+  glass: [[1580, 280, 40, 280], [1580, 680, 40, 680]],    // the glass wall (solid, not drawn as stone)
+  hazards: [[1200, 1332, 380, 28], [1620, 1332, 380, 28]],
+  spikeArts: [[1200, 1360, 380], [1620, 1360, 380]],
+  movers: [
+    { id: 'lift', x: 1000, w: 120, yOff: 1320, yOn: 920, speed: 160, cond: 'button:A1', chainTop: 760 },
+    { id: 'P', x: 2560, w: 80, yOff: 200, yOn: 360, speed: 200, cond: 'lever:G', chainTop: 0 }
+  ],
+  lasers: [
+    { id: 'Z1', x: 1120, y: 846, dir: 'left', period: 3.5, on: 2, offset: 0, mount: 'niche' },
+    { id: 'Z2', x: 2480, y: 520, dir: 'down', offIf: 'button:B1', mount: 'niche' },
+    { id: 'C1', x: 1800, y: 92, dir: 'down', period: 3.5, on: 2, offset: 0.5, mount: 'gantry' },
+    { id: 'C2', x: 1400, y: 92, dir: 'down', period: 3.5, on: 2, offset: -1.1, mount: 'gantry' }
+  ],
+  wallSpikes: [   // wall face x, top y, span h, dir (+1 = points east), reach, cycle
+    { x: 2760, y: 440, h: 40, dir: -1, len: 84, period: 3, on: 1.5, offset: 0 },     // over ledge E1
+    { x: 2560, y: 320, h: 40, dir: 1, len: 84, period: 3, on: 1.5, offset: 1.9 }      // over ledge P
+  ],
+  sync: { ids: ['N1', 'N2'], win: SYNC_WIN },
+  mirror: { cx: 1600, x0: 1200, x1: 2000 },
+  elevator: null, seesaw: null,
+  buttons: [{ id: 'A1', x: 560, y: 1320 }, { id: 'B1', x: 2160, y: 640 }, { id: 'N1', x: 1160, y: 240 }, { id: 'N2', x: 2280, y: 160 }],
+  levers: [{ id: 'G', x: 1160, y: 640, hold: true }],
+  gates: [{ id: 'GL', x: 1580, w: 40, top: 560, bottom: 640, cond: 'flag:glass', glass: true }],
+  door: { x: 1600, y: 240, cond: 'sync' },
+  cores: [{ id: 'N1', x: 1528, y: 196 }, { id: 'N2', x: 1672, y: 196 }],
+  checkpoints: [{ x: 800, y: 840 }, { x: 2480, y: 240 }],
+  onCheckpoint: { 0: 'glass' },
+  wires: [
+    { cond: 'button:A1', pts: [[560, 1342], [1060, 1342]] },
+    { cond: 'button:B1', pts: [[2160, 662], [2440, 662], [2440, 560], [2468, 520]] },
+    { cond: 'lever:G', pts: [[1160, 662], [2540, 662], [2540, 300], [2580, 300]] },
+    { cond: 'button:N1', pts: [[1160, 262], [1528, 262], [1528, 214]] },
+    { cond: 'button:N2', pts: [[2280, 182], [2280, 262], [1672, 262], [1672, 214]] }
+  ],
+  labels: [['A1', 560, 1286], ['B1', 2160, 606], ['G', 1160, 584], ['N1', 1160, 206], ['N2', 2280, 126]],
+  triggers: [
+    { once: true, rect: [40, 1180, 260, 140], speaker: 'Giọng nói từ lề giấy',
+      text: 'Trang III — Điệu Vũ Nghịch Lý. Hai tòa tháp soi bóng vào nhau qua một bức tường kính. Ở trang này, tua lại là tua cả thế giới: laser, gai, bệ nâng và những Bóng Ma cũ đều quay về đúng khoảnh khắc ngươi bắt đầu ghi.' },
+    { once: true, rect: [440, 1180, 220, 140], speaker: 'Giọng nói từ lề giấy',
+      text: 'Nút A1 nâng bệ đá trong giếng thang — chỉ khi có ai đứng giữ. Đứng lên bệ, nhấn [R], chạy tới A1, rồi tua lại.' },
+    { once: true, rect: [1000, 840, 120, 80], speaker: 'Giọng nói từ lề giấy',
+      text: 'Tia laser quét ngang hành lang: 2 giây bật, 1,5 giây tắt. Nó thiêu cả ngươi lẫn Bóng Ma — và nếu quá khứ của ngươi tan biến, ngươi cũng không còn. Chờ tia tắt rồi lao qua.' },
+    { once: true, rect: [960, 560, 240, 80], speaker: 'Giọng nói từ lề giấy',
+      text: 'Cần gạt G chỉ có tác dụng khi có kẻ đứng giữ nó. Nó hạ bệ đỡ P trong giếng đá của Tháp Phải. Ngươi không thể ở hai tòa tháp cùng lúc... nhưng quá khứ của ngươi thì có thể.' },
+    { once: true, rect: [2040, 560, 220, 80], speaker: 'Giọng nói từ lề giấy',
+      text: 'Nút B1 tắt màn laser trong hành lang. Bệ đỡ P chỉ hạ xuống khi Cần gạt G bên Tháp Trái được giữ. Hai Bóng Ma, hai tòa tháp — Bóng Ma thứ nhất phải chạy ngược về bên kia vực.' },
+    { once: true, rect: [2560, 520, 200, 80], speaker: 'Giọng nói từ lề giấy',
+      text: 'Gai trên vách thò ra 1,5 giây rồi thụt vào 1,5 giây — hai hàng gai lệch nhịp nhau. Nghe tiếng lách cách để biết lúc nào chúng sắp đâm ra.' },
+    { once: true, rect: [2440, 160, 120, 80], speaker: 'Giọng nói từ lề giấy',
+      text: 'Cửa thoát trên cầu bị khóa bởi hai Lõi Năng Lượng. N1 ở đỉnh Tháp Trái, N2 trên bệ ở đây. Chúng chỉ nhận khi cả hai bị giẫm xuống cùng một nhịp — lệch không quá 0,3 giây. Đứng cạnh bệ N2, nhấn [R], chạy qua cầu tới N1, rồi tua lại.' }
+  ],
+  events: {
+    glass: 'Bức tường kính rung lên khi Đèn Ký Ức được thắp. Lối thông nhỏ qua vực đã mở... và hình phản chiếu bên kia cũng đang bước về phía ngươi.',
+    sync: 'Hai nhịp chân trùng nhau. Bức tường ngăn cách... sụp đổ rồi.',
+    paradox: 'Nghịch lý! Quá khứ của ngươi bị thiêu rụi — thì hiện tại của ngươi cũng chẳng còn chỗ đứng.',
+    firstReplayBeat: 'Thanh nhịp trên đầu trang đếm ngược tới lúc quá khứ của ngươi giẫm N1. Giẫm N2 đúng khoảnh khắc ấy.'
+  },
+  memories: [
+    { id: 1, x: 120, y: 815, title: 'Mảnh ký ức 1/2 · nét chữ viết ngược',
+      text: '"Ta treo một tấm gương trước bàn vẽ để soi lại từng nét. Trong gương, bàn tay trái của ta vẽ những thứ tay phải không dám vẽ. Ta ghét nhìn mình trong gương."' },
+    { id: 2, x: 1250, y: 215, title: 'Mảnh ký ức 2/2 · hai nửa trang giấy',
+      text: '"Ta gấp đôi trang giấy cho mực in sang nửa bên kia — hai hình giống hệt nhau. Đến sáng, ta không còn nhớ hình nào ta vẽ trước. Có lẽ bản gốc chưa bao giờ quan trọng. Chỉ có nhịp tay là thật."' }
+  ],
+  erased: [[300, 1320, 1], [700, 840, -1], [2300, 640, -1], [2120, 240, 1]],
+  whispers: { 1: '...Zero...', 2: '...Zero... ta là ngươi, hay ngươi là ta...?', 4: '...ngươi nhảy, ta nhảy theo... hay ngược lại...?' },
+  stepWhispers: ['...Zero... lại là ngươi sao...', '...cùng một nhịp... cùng một nhịp...'],
+  mirrorWhispers: ['...Zero...', '...bước chậm thôi... ta theo không kịp...', '...ai đang soi ai...?'],
+  firstAbandon: 'Đừng nhìn vào mắt chúng. Một cái bóng nhảy đúng nhịp thì hữu ích — còn lại chỉ là mực thừa.',
+  intro: { page: 'Trang III', lines: [
+    { who: 'voice', text: 'Khi hai bản thể nhảy cùng một nhịp... bức tường ngăn cách sẽ sụp đổ.' },
+    { who: 'zero', text: 'Trang giấy này bị gấp đôi. Mỗi nét vẽ bên trái đều có một nét y hệt bên phải — chỉ là ngược chiều.' },
+    { who: 'whisper', text: '...Zero... Zero... ai trong hai ta mới là bản gốc...?' }
+  ] },
+  interlude: s => [
+    { who: 'voice', text: 'Trang III đã lật. Ngươi và cái bóng của ngươi đã nhảy cùng một nhịp — đáng tiếc, chỉ một trong hai được bước qua cánh cửa.' },
+    { who: 'zero', text: 'Lúc tấm kính vỡ, ta thấy hình phản chiếu trong đó. Nó không nhìn theo ta... nó nhìn thẳng vào ta. Và nó gọi tên ta.' },
+    { who: 'whisper', text: `...${s.ghosts} lần ngươi gọi ta ra... ${s.ghosts} lần ta nhớ tên ngươi, Zero...` },
+    { who: 'narr', glitch: true, text: 'Một vệt đỏ bò dọc gáy cuốn sổ. Ở trang sau, những bánh răng bắt đầu quay — và thứ có đôi mắt đỏ đã đứng dậy.' },
+    { who: 'voice', text: s.memories >= 2
+        ? 'Người Vẽ ghét tấm gương vì nó không biết nói dối. Đừng giống hắn. Trang IV đang chờ: ở đó, thời gian bị nguyền.'
+        : 'Đừng ngoái lại tìm hình phản chiếu. Trang IV đang chờ: ở đó, thời gian bị nguyền.' }
+  ]
+};
+const LEVELS = [LEVEL1, LEVEL2, LEVEL3];
 
 /* ------------------------------------------------------------------ *
  * 6b. AUDIO — procedural gloomy score + SFX (WebAudio, no files)
@@ -839,6 +993,16 @@ const AudioSys = (() => {
         case 'crumble': noise(t, 0.6, 'bandpass', 900, 0.12, 200); noise(t + 0.05, 0.4, 'lowpass', 300, 0.12, 90); break;
         case 'petrify': noise(t, 0.35, 'bandpass', 1400, 0.06, 500); tone(t, 330, 160, 0.3, 'triangle', 0.035); bell(57, t + 0.05, 0.05); break;
         case 'gush': noise(t, 0.9, 'bandpass', 500, 0.07, 1300); noise(t, 0.6, 'lowpass', 220, 0.06, 120); break;
+        case 'laser': tone(t, 700, 1500, 0.22, 'sawtooth', 0.018); noise(t, 0.25, 'highpass', 4000, 0.03); break;
+        case 'zap': noise(t, 0.35, 'highpass', 1800, 0.22, 7000); tone(t, 1400, 160, 0.35, 'square', 0.05); break;
+        case 'spike': noise(t, 0.07, 'bandpass', 2600, 0.14); tone(t, 320, 170, 0.07, 'square', 0.03); break;
+        case 'rattle': for (let i = 0; i < 4; i++) noise(t + i * 0.07, 0.03, 'bandpass', 3400, 0.04); break;
+        case 'core': bell(74, t, 0.07); bell(81, t + 0.08, 0.05); break;
+        case 'offbeat': tone(t, 233, 150, 0.35, 'sawtooth', 0.05); tone(t + 0.02, 220, 140, 0.35, 'sawtooth', 0.04); break;
+        case 'beat': tone(t, 1320, 0, 0.05, 'sine', 0.06); break;
+        case 'beatHi': tone(t, 1760, 0, 0.09, 'sine', 0.08); bell(86, t, 0.05); break;
+        case 'shatter': for (let i = 0; i < 6; i++) noise(t + i * 0.05, 0.25, 'highpass', 3000 + i * 700, 0.1, 9000); [86, 89, 93].forEach((n, i) => bell(n, t + 0.1 + i * 0.09, 0.05)); break;
+        case 'sync': [62, 69, 74, 78, 81].forEach((n, i) => bell(n + 12, t + 0.2 + i * 0.12, 0.08)); break;
         case 'whisper': noise(t, 1.4, 'bandpass', 700, 0.07, 1400); noise(t + 0.3, 1.0, 'bandpass', 1100, 0.04, 500); bell(61, t + 0.2, 0.04); break;
       }
     }
@@ -884,7 +1048,7 @@ function buildWorld(L) {
   // buttons / levers / gates / door / checkpoints
   W.buttons = L.buttons.map(b => ({ ...b, pressed: false, pressT: 0 }));
   W.levers = L.levers.map(l => ({ ...l, on: false, t: 0 }));
-  W.gates = L.gates.map(gd => ({ ...gd, w: 20, open: 0 }));
+  W.gates = L.gates.map(gd => ({ ...gd, w: gd.w || 20, open: 0 }));
   W.door = { ...L.door, open: false, glow: 0 };
   W.checkpoints = L.checkpoints.map(c => ({ ...c, active: false, glow: 0 }));
   W.triggers = L.triggers.map(t => ({ ...t, done: false }));
@@ -914,6 +1078,18 @@ function buildWorld(L) {
     bounds: d.bounds, ground: null, corr: 0, alive: true, respawnT: 0, kind: 'stone' }));
   // corrosive ink falls
   W.falls = (L.falls || []).map(f => ({ ...f, running: false, head: f.top, tail: f.top, end: f.top, hit: false, warn: false, blocker: null }));
+  // Trang III: glass wall, lifts / hanging ledges, lasers, wall spikes, energy-core sync
+  W.flags = {};
+  W.glass = (L.glass || []).map(([x, y, w, h]) => ({ x, y, w, h, glass: true }));
+  W.glassBroken = false;
+  W.movers = (L.movers || []).map((m, i) => ({ ...m, idx: i, y: m.yOff, dy: 0, kind: 'mover', moving: false,
+    surface(b) { return (b.x + b.w > this.x + 2 && b.x < this.x + this.w - 2) ? this.y : null; } }));
+  W.lasers = (L.lasers || []).map(l => ({ ...l, live: false, warn: false, end: l.x, box: null }));   // l.on = seconds lit per cycle
+  W.spikesW = (L.wallSpikes || []).map(sp => ({ ...sp, e: 0, out: false, warn: false, box: null }));
+  W.sync = L.sync ? { ids: L.sync.ids, win: L.sync.win, done: false, lastMis: -1, offset: 0 } : null;
+  W.cores = (L.cores || []).map(c => ({ ...c, glow: 0 }));
+  W.trail = []; W.mirrorSide = 0; W.mirrorN = 0;
+  { const rects = solidRects(W); for (const l of W.lasers) laserGeometry(l, rects); }
   return W;
 }
 
@@ -921,6 +1097,8 @@ function condTrue(W, cond) {
   const [k, id] = cond.split(':');
   if (k === 'button') return W.buttons.find(b => b.id === id).pressed;
   if (k === 'lever') return W.levers.find(l => l.id === id).on;
+  if (k === 'flag') return !!W.flags[id];
+  if (k === 'sync') return !!(W.sync && W.sync.done);
   return false;
 }
 
@@ -944,7 +1122,8 @@ function startLevel(L) {
  * ------------------------------------------------------------------ */
 function solidRects(W) {
   const out = W.solids.concat(W.grates);
-  for (const gt of W.gates) { const h = (gt.bottom - gt.top) * (1 - gt.open); if (h > 2) out.push({ x: gt.x, y: gt.top, w: gt.w, h }); }
+  if (!W.glassBroken) for (const r of W.glass) out.push(r);
+  for (const gt of W.gates) { if (gt.glass && W.glassBroken) continue; const h = (gt.bottom - gt.top) * (1 - gt.open); if (h > 2) out.push({ x: gt.x, y: gt.top, w: gt.w, h }); }
   return out;
 }
 function pushOut(b, rects) {
@@ -964,6 +1143,7 @@ function oneWays(W) {
   const list = [];
   if (W.elevator) list.push(W.elevator);
   if (W.seesaw) list.push(W.seesaw);
+  for (const m of W.movers) list.push(m);
   for (const gh of G.ghosts) if (gh.active) list.push(gh);
   return list;
 }
@@ -1096,21 +1276,152 @@ function burnGhost(gh) {
 }
 
 /* ------------------------------------------------------------------ *
+ * 8c. TRANG III OBJECTS — lifts, lasers, wall spikes, core sync, world rewind
+ * ------------------------------------------------------------------ */
+const nearCam = (x, y, m = 260) => x > G.cam.x - m && x < G.cam.x + VIEW_W + m && y > G.cam.y - m && y < G.cam.y + VIEW_H + m;
+const hurtBox = b => ({ x: b.x + 4, y: b.y + 6, w: b.w - 8, h: b.h - 6 });
+function updateMovers(dt) {
+  for (const m of G.level.movers) {
+    const want = condTrue(G.level, m.cond) ? m.yOn : m.yOff, y0 = m.y;
+    m.y = approach(m.y, want, m.speed * dt); m.dy = m.y - y0;
+    if (m.dy && !m.moving && nearCam(m.x, m.y)) AudioSys.play('gate');
+    m.moving = m.dy !== 0;
+  }
+}
+/* where a beam stops: the first solid (rock, glass, closed gate) along its line */
+function laserGeometry(l, rects) {
+  if (l.dir === 'down') {
+    let end = l.y + (l.range || 2000);
+    for (const r of rects) if (r.x < l.x + 3 && r.x + r.w > l.x - 3 && r.y >= l.y - 0.5 && r.y < end) end = r.y;
+    l.end = end; l.box = { x: l.x - 3, y: l.y, w: 6, h: end - l.y };
+  } else {
+    const d = l.dir === 'left' ? -1 : 1; let end = l.x + d * (l.range || 4000);
+    for (const r of rects) {
+      if (!(r.y < l.y + 3 && r.y + r.h > l.y - 3)) continue;
+      if (d < 0 && r.x + r.w <= l.x + 0.5 && r.x + r.w > end) end = r.x + r.w;
+      if (d > 0 && r.x >= l.x - 0.5 && r.x < end) end = r.x;
+    }
+    l.end = end; l.box = d < 0 ? { x: end, y: l.y - 3, w: l.x - end, h: 6 } : { x: l.x, y: l.y - 3, w: end - l.x, h: 6 };
+  }
+}
+function trapPhase(o) { const ph = ((G.level.clock + (o.offset || 0)) % o.period + o.period) % o.period; return ph; }
+function setSpikeState(sp) { const ph = trapPhase(sp); sp.out = ph < sp.on; sp.warn = !sp.out && ph > sp.period - SPIKE_WARN; }
+/* lasers and wall spikes: they hurt Zero; a laser touching a ghost is a paradox */
+function updateTraps(dt) {
+  const W = G.level, p = G.player; if (!W.lasers.length && !W.spikesW.length) return;
+  const rects = solidRects(W);
+  for (const l of W.lasers) {
+    let on = true, warn = false;
+    if (l.period) { const ph = trapPhase(l); on = ph < l.on; warn = !on && ph > l.period - LASER_WARN; }
+    if (l.offIf && condTrue(W, l.offIf)) { on = false; warn = false; }
+    if (on && !l.live && nearCam(l.x, l.y)) AudioSys.play('laser');
+    l.live = on; l.warn = warn;
+    laserGeometry(l, rects);
+    if (!on || G.complete) continue;
+    if (!p.dead && overlap(hurtBox(p), l.box)) { killPlayer(false, 'laser'); burst(p.x + p.w / 2, p.y + p.h / 2, 20, COL.red, 200, 0.5); }
+    for (const gh of G.ghosts) if (gh.active && !p.dead && overlap(hurtBox(gh), l.box)) paradox(gh);
+  }
+  for (const sp of W.spikesW) {
+    const was = sp.out; setSpikeState(sp);
+    if (sp.out && !was && nearCam(sp.x, sp.y)) AudioSys.play('spike');
+    if (sp.warn && !sp.rattled && nearCam(sp.x, sp.y)) { sp.rattled = true; AudioSys.play('rattle'); }
+    if (!sp.warn) sp.rattled = false;
+    sp.e = approach(sp.e, sp.out ? 1 : 0, dt / SPIKE_TIME);
+    const reach = sp.len * sp.e;
+    sp.box = sp.e > SPIKE_LETHAL ? (sp.dir > 0 ? { x: sp.x, y: sp.y + 2, w: reach, h: sp.h - 4 } : { x: sp.x - reach, y: sp.y + 2, w: reach, h: sp.h - 4 }) : null;
+    if (sp.box && !p.dead && !G.complete && overlap(hurtBox(p), sp.box)) killPlayer(false, 'spike');
+  }
+}
+/* a ghost was burnt by a laser: the past is gone, so is the present */
+function paradox(gh) {
+  const W = G.level, L = W.L;
+  gh.phase = 'fade'; gh.active = false; gh.tag = null; gh.fade = 0.45;
+  for (let i = 0; i < 22; i++) addParticle(gh.x + Math.random() * gh.w, gh.y + Math.random() * gh.h, (Math.random() - .5) * 200, -80 - Math.random() * 140, 0.7, 2 + Math.random() * 2, i % 3 ? COL.red : '#ffd0d0', 500);
+  AudioSys.play('zap'); G.flash = 0.4; G.shake = 0.3;
+  killPlayer(false, 'paradox');
+  if (L.events && L.events.paradox && !W.events.paradox) { W.events.paradox = true; say(SPEAKER.voice, L.events.paradox, 'voice', 5); }
+}
+/* energy cores: both sync buttons must go down within W.sync.win seconds of each other.
+   Press moments are stamped with W.clock (fixed 1/120 s steps), so the check is exact
+   and identical on every replay. */
+function updateSync() {
+  const W = G.level, S = W.sync; if (!S || S.done) return;
+  const [a, b] = S.ids.map(id => W.buttons.find(x => x.id === id));
+  for (const bt of [a, b]) if (bt.pressed && bt.downAt === W.clock) {       // pressed this very tick
+    const c = W.cores.find(k => k.id === bt.id); if (c) c.glow = 1;
+    if (nearCam(bt.x, bt.y)) AudioSys.play('core');
+  }
+  if (!(a.pressed && b.pressed)) return;
+  const d = Math.abs(a.downAt - b.downAt), later = Math.max(a.downAt, b.downAt);
+  if (d <= S.win + 1e-6) { S.done = true; S.offset = d; onSync(d); }
+  else if (S.lastMis !== later) {
+    S.lastMis = later; const p = G.player; AudioSys.play('offbeat');
+    floater(p.x + p.w / 2, p.y - 30, `lệch nhịp ${d.toFixed(2)} giây — cần ≤ ${S.win.toFixed(1)}`, '#ff9a9a');
+  }
+}
+function onSync(d) {
+  const W = G.level, L = W.L, p = G.player;
+  W.glassBroken = true; G.shake = 0.6; G.flash = 0.3;
+  AudioSys.play('shatter'); AudioSys.play('sync');
+  for (const r of W.glass.concat(W.gates.filter(g => g.glass).map(g => ({ x: g.x, y: g.top, w: g.w, h: g.bottom - g.top }))))
+    for (let y = r.y; y < r.y + r.h; y += 14) addParticle(r.x + Math.random() * r.w, y, (Math.random() - .5) * 260, -60 - Math.random() * 200, 1.4, 2 + Math.random() * 3.5, Math.random() < 0.5 ? 'rgba(200,240,236,1)' : 'rgba(0,168,150,1)', 900);
+  for (const c of W.cores) burst(c.x, c.y, 26, COL.teal, 180, 0.9);
+  floater(p.x + p.w / 2, p.y - 34, `cùng nhịp! lệch ${d.toFixed(2)} giây ✓`, COL.teal);
+  floater(W.door.x, W.door.y - 100, 'Lõi Năng Lượng 2/2 — Cửa thoát đã mở!');
+  if (L.events && L.events.sync && !W.events.sync) { W.events.sync = true; say(SPEAKER.voice, L.events.sync, 'voice', 4); }
+}
+/* Trang III rewinds the whole world to the moment the recording began */
+function snapWorld() {
+  const W = G.level;
+  return { clock: W.clock, glassBroken: W.glassBroken, sync: W.sync ? { done: W.sync.done, lastMis: W.sync.lastMis, offset: W.sync.offset } : null,
+    buttons: W.buttons.map(b => ({ pressed: b.pressed, downAt: b.downAt, pressT: b.pressT, zeroOn: b.zeroOn })),
+    levers: W.levers.map(l => l.on), gates: W.gates.map(gt => gt.open), movers: W.movers.map(m => m.y),
+    ghosts: G.ghosts.map(gh => ({ ref: gh, st: { i: gh.i, x: gh.x, y: gh.y, phase: gh.phase, active: gh.active, tag: gh.tag, lingerT: gh.lingerT,
+      stoneT: gh.stoneT, fade: gh.fade, facing: gh.facing, anim: gh.anim, frame: gh.frame, stepped: gh.stepped, beat: gh.beat } })) };
+}
+function restoreWorld(S) {
+  const W = G.level;
+  W.clock = S.clock; W.glassBroken = S.glassBroken; if (W.sync && S.sync) Object.assign(W.sync, S.sync);
+  W.buttons.forEach((b, i) => Object.assign(b, S.buttons[i]));
+  W.levers.forEach((l, i) => { l.on = S.levers[i]; });
+  W.gates.forEach((gt, i) => { gt.open = S.gates[i]; });
+  W.movers.forEach((m, i) => { m.y = S.movers[i]; m.dy = 0; m.moving = false; });
+  G.ghosts = S.ghosts.map(({ ref, st }) => Object.assign(ref, st, { dx: 0, dy: 0 }));
+  for (const sp of W.spikesW) { setSpikeState(sp); sp.e = sp.out ? 1 : 0; }
+}
+/* the glass wall reflects Zero — a beat late, and not quite faithfully */
+function updateMirror() {
+  const W = G.level, M = W.L.mirror, p = G.player; if (!M) return;
+  W.trail.push({ x: p.x, y: p.y, facing: p.facing, anim: p.anim, frame: p.frame, dead: p.dead });
+  if (W.trail.length > 36) W.trail.shift();
+  if (p.dead || W.glassBroken) return;
+  const cx = p.x + p.w / 2, side = Math.sign(cx - M.cx), onWalk = p.grounded && cx > M.x0 && cx < M.x1;
+  if (onWalk && W.mirrorSide && side && side !== W.mirrorSide) {      // walked through the glass: met the reflection
+    const wl = W.L.mirrorWhispers || [], t = wl[W.mirrorN++ % Math.max(1, wl.length)];
+    if (t) { floater(cx, p.y - 24, t, 'rgba(200,206,212,1)', 'whisper'); AudioSys.play('whisper'); }
+  }
+  if (onWalk && side) W.mirrorSide = side;
+}
+
+/* ------------------------------------------------------------------ *
  * 9. GHOSTS & RECORDING
  * ------------------------------------------------------------------ */
 const ANIM_CODE = { idle: 0, run: 1, jump: 2, fall: 3 };
 const ANIM_NAME = ['idle', 'run', 'jump', 'fall'];
 function startRecording() {
   const p = G.player;
-  G.rec = { t: 0, frames: [], start: { x: p.x, y: p.y, facing: p.facing }, stones: snapStones() }; AudioSys.play('recStart');
+  G.rec = { t: 0, frames: [], marks: [], start: { x: p.x, y: p.y, facing: p.facing }, stones: snapStones(),
+    world: G.level.L.loopWorld ? snapWorld() : null }; AudioSys.play('recStart');
   burst(p.x + p.w / 2, p.y + p.h / 2, 14, COL.teal, 140, 0.5);
 }
 function finishRecording() {
   const p = G.player, R = G.rec; G.rec = null;
   if (!R || R.frames.length < 10) return;
   AudioSys.play('rewind');
+  // Trang III: the whole world goes back to the moment the recording began
+  if (R.world) restoreWorld(R.world);
   // spawn ghost
-  const gh = { frames: R.frames, i: 0, x: R.start.x, y: R.start.y, w: BODY_W, h: BODY_H, dx: 0, dy: 0,
+  const gh = { frames: R.frames, marks: R.marks, i: 0, x: R.start.x, y: R.start.y, w: BODY_W, h: BODY_H, dx: 0, dy: 0,
     active: true, phase: 'play', lingerT: 0, fade: 0.45, facing: R.start.facing, anim: 'idle', frame: 0, kind: 'ghost', tag: null,
     surface(b) { return (b.x + b.w > this.x + 4 && b.x < this.x + this.w - 4) ? this.y : null; } };
   G.ghosts.push(gh); G.stats.ghosts++;
@@ -1180,7 +1491,8 @@ function snapGhostsToPlatforms() {
   const W = G.level;
   for (const gh of G.ghosts) {
     if (!gh.active || !gh.tag) continue;
-    const plat = gh.tag === 'seesaw' ? W.seesaw : gh.tag === 'elevator' ? W.elevator : null;   // either may be absent
+    const plat = gh.tag === 'seesaw' ? W.seesaw : gh.tag === 'elevator' ? W.elevator
+      : gh.tag.startsWith('mv') ? W.movers[+gh.tag.slice(2)] : null;   // any of them may be absent
     if (!plat) continue; const py = gh.y; const s = plat.surface(gh);
     if (s != null) { gh.y = s - gh.h; gh.dy += gh.y - py; }
   }
@@ -1213,7 +1525,8 @@ function killPlayer(manual, cause) {
   const p = G.player; if (p.dead) return;
   if (G.rec) G.rec = null;
   p.dead = true; p.deadT = 0; p.vx = 0; p.vy = 0; p.cause = cause || null;
-  if (!manual) { AudioSys.play('death'); G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, cause === 'ink' ? 30 : 10, COL.red); }
+  if (!manual) { AudioSys.play(cause === 'laser' || cause === 'paradox' ? 'zap' : 'death'); if (cause === 'laser' || cause === 'paradox') AudioSys.play('death');
+    G.stats.deaths++; splash(p.x + p.w / 2, p.y + p.h, 22, COL.ink); splash(p.x + p.w / 2, p.y + p.h, cause === 'ink' || cause === 'laser' || cause === 'paradox' ? 30 : 10, COL.red); }
   else p.deadT = 0.5;
 }
 function respawnPlayer() {
@@ -1252,19 +1565,28 @@ function updatePlay(dt) {
 
   // buttons
   for (const b of W.buttons) {
-    const was = b.pressed;
-    b.pressed = bodies.some(o => o.x + o.w > b.x - 22 && o.x < b.x + 22 && o.y + o.h >= b.y - 8 && o.y + o.h <= b.y + 6);
-    if (b.pressed && !was) { splash(b.x, b.y, 5, COL.teal); AudioSys.play('button'); }
+    const was = b.pressed, on = o => o.x + o.w > b.x - 22 && o.x < b.x + 22 && o.y + o.h >= b.y - 8 && o.y + o.h <= b.y + 6;
+    b.pressed = bodies.some(on);
+    // remember when Zero stepped on it while recording → the ghost will press it at that frame (rhythm bar)
+    const zeroOn = !p.dead && on(p);
+    if (zeroOn && !b.zeroOn && G.rec) G.rec.marks.push({ id: b.id, f: G.rec.frames.length - 1 });
+    b.zeroOn = zeroOn;
+    if (b.pressed && !was) { b.downAt = W.clock; splash(b.x, b.y, 5, COL.teal); AudioSys.play('button'); }
     if (!b.pressed && was) AudioSys.play('buttonUp');
     b.pressT = b.pressed ? Math.min(1, b.pressT + dt * 8) : Math.max(0, b.pressT - dt * 8);
   }
-  // levers (pulled once by touch)
+  // levers: pulled once by touch — or (Trang III) held only while someone stands at them
   for (const l of W.levers) {
-    if (!l.on && bodies.some(o => o.x + o.w > l.x - 18 && o.x < l.x + 18 && o.y < l.y && o.y + o.h > l.y - 40)) {
-      l.on = true; AudioSys.play('lever'); burst(l.x, l.y - 20, 20, COL.teal, 150, 0.6); floater(l.x, l.y - 60, 'Cần gạt C đã mở!');
+    const touch = bodies.some(o => o.x + o.w > l.x - 18 && o.x < l.x + 18 && o.y < l.y && o.y + o.h > l.y - 40);
+    if (l.hold) {
+      if (touch !== l.on) { l.on = touch; if (nearCam(l.x, l.y)) AudioSys.play(touch ? 'lever' : 'buttonUp'); if (touch) burst(l.x, l.y - 20, 12, COL.teal, 110, 0.5); }
+    } else if (!l.on && touch) {
+      l.on = true; AudioSys.play('lever'); burst(l.x, l.y - 20, 20, COL.teal, 150, 0.6); floater(l.x, l.y - 60, `Cần gạt ${l.id} đã mở!`);
     }
     l.t += dt;
   }
+  updateSync();
+  for (const c of W.cores) c.glow = approach(c.glow, (W.sync && W.sync.done) || condTrue(W, 'button:' + c.id) ? 1 : 0, dt * 2.5);
   // gates
   for (const gt of W.gates) {
     const want = condTrue(W, gt.cond) ? 1 : 0;
@@ -1284,6 +1606,7 @@ function updatePlay(dt) {
     const target = eBtn.pressed ? E.bottom : E.top, ey = E.y;
     E.y = approach(E.y, target, E.speed * dt); E.dy = E.y - ey; E.moving = E.dy !== 0;
   }
+  updateMovers(dt);
   // seesaw
   const S = W.seesaw;
   updateSeesaw(dt);
@@ -1295,6 +1618,8 @@ function updatePlay(dt) {
     p.deadT += dt; if (p.deadT > 0.9) respawnPlayer();
   } else updatePlayer(p, dt);
   updateFalls(dt);
+  updateTraps(dt);
+  updateMirror();
 
   // standing on a petrified ghost: it speaks
   if (!p.dead && p.grounded && p.ground && p.ground.kind === 'ghost' && p.ground.phase === 'stone' && !p.ground.stepped) {
@@ -1306,7 +1631,8 @@ function updatePlay(dt) {
   if (G.rec && !p.dead) {
     G.rec.t += dt;
     G.rec.frames.push([p.x, p.y, p.facing, ANIM_CODE[p.anim] || 0, p.frame,
-      S && (p.ground === S || (p.standStone && p.standStone.ground === S)) ? 'seesaw' : E && p.ground === E ? 'elevator' : null]);
+      S && (p.ground === S || (p.standStone && p.standStone.ground === S)) ? 'seesaw' : E && p.ground === E ? 'elevator'
+        : p.ground && p.ground.kind === 'mover' ? 'mv' + p.ground.idx : null]);
     if (G.rec.t >= REC_MAX) finishRecording();
   }
 
@@ -1322,6 +1648,8 @@ function updatePlay(dt) {
         for (const o of W.checkpoints) o.active = false;
         c.active = true; G.respawn = { x: c.x, y: c.y }; AudioSys.play('checkpoint');
         burst(c.x + 10, c.y - 50, 26, COL.teal, 150, 0.8); floater(c.x, c.y - 90, '✦ Đèn Ký Ức đã thắp');
+        const fl = W.L.onCheckpoint && W.L.onCheckpoint[W.checkpoints.indexOf(c)];      // a lamp can wake a mechanism
+        if (fl && !W.flags[fl]) { W.flags[fl] = true; if (W.L.events && W.L.events[fl]) say(SPEAKER.voice, W.L.events[fl], 'voice', 5); }
       }
     }
     for (const tr of W.triggers) {
@@ -1457,6 +1785,9 @@ function renderPlay(g) {
     g.strokeStyle = COL.ink; g.lineWidth = 2.5; g.strokeRect(S.px - 14, S.py + 8, 28, post - S.py - 8); }
   if (W.elevator) drawElevatorRig(g, W.elevator);
   for (const f of W.falls) drawFallBack(g, f);
+  for (const l of W.lasers) if (l.mount === 'gantry') drawGantry(g, l);
+  for (const m of W.movers) drawMoverRig(g, m);
+  for (const sp of W.spikesW) drawWallSpikes(g, sp);     // behind the rock: they slide out of the wall
 
   // wires (behind props)
   for (const wv of L.wires) {
@@ -1476,6 +1807,9 @@ function renderPlay(g) {
   for (const [sx, sy, sw] of W.spikeArts) { const n = Math.max(1, Math.round(sw / 80)), step = sw / n;
     for (let i = 0; i < n; i++) drawProp(g, ART.props.spikes, sx + step * (i + 0.5), sy + 4); }
   for (const gr of W.grates) drawGrate(g, gr);
+  for (const sp of W.spikesW) drawSpikeSlot(g, sp);
+  if (W.glass.length) drawGlass(g, W);
+  for (const l of W.lasers) drawTurret(g, l);
 
   // ink stains where ghosts were left behind
   for (const st of W.stains) {
@@ -1498,6 +1832,7 @@ function renderPlay(g) {
   // levers, checkpoints, door, gates
   for (const l of W.levers) drawProp(g, l.on ? ART.props.leverOn : ART.props.leverOff, l.x, l.y + 4);
   for (const c of W.checkpoints) drawLantern(g, c);
+  for (const c of W.cores) drawCore(g, c);
   drawDoor(g, W.door);
   for (const gt of W.gates) drawGate(g, gt, condTrue(W, gt.cond));
 
@@ -1510,6 +1845,7 @@ function renderPlay(g) {
   }
   // moving platforms & stone blocks
   if (W.elevator) drawElevator(g, W.elevator);
+  for (const m of W.movers) drawMover(g, m);
   if (S) drawSeesaw(g, S);
   for (const st of W.stones) if (st.alive) drawStone(g, st, S);
 
@@ -1523,6 +1859,7 @@ function renderPlay(g) {
     drawCharacter(g, 'ghost', st.x + BODY_W / 2, st.y + BODY_H, 'idle', 0, st.facing, 0.22 + Math.sin(G.t * 8) * 0.08, 1, G.t);
   }
 
+  drawReflection(g, W);
   // ghosts
   for (const gh of G.ghosts) {
     if (gh.phase === 'stone') { drawPetrified(g, gh); continue; }
@@ -1550,6 +1887,7 @@ function renderPlay(g) {
 
   // ink falls in front of everything they pour over
   for (const f of W.falls) drawFall(g, f);
+  for (const l of W.lasers) drawBeam(g, l);
 
   // player
   if (!p.dead) {
@@ -1597,6 +1935,14 @@ function renderPlay(g) {
   if (W.elevator && W.elevator.moving) lights.push([W.elevator.x + W.elevator.w / 2, W.elevator.y, 120, 0.5]);
   for (const f of W.falls) { lights.push([f.x, f.top + 10, 90, 0.45]); if (f.head - f.tail > 4) for (let y = f.tail; y < f.head; y += 120) lights.push([f.x, Math.min(y + 60, f.head), 150, 0.55]); if (f.hit) lights.push([f.x, f.end, 130, 0.6]); }
   if (G.rec) lights.push([G.rec.start.x + BODY_W / 2, G.rec.start.y + 20, 120, 0.5]);
+  for (const l of W.lasers) {
+    lights.push([l.x, l.y, l.live ? 110 : 70, l.live ? 0.7 : 0.4]);
+    if (l.live && l.box) { const B = l.box, len = Math.max(B.w, B.h), n = Math.max(1, Math.round(len / 90));
+      for (let i = 0; i <= n; i++) lights.push([B.x + B.w * i / n, B.y + B.h * i / n, 120, 0.55]); }
+  }
+  for (const sp of W.spikesW) if (sp.e > 0.05) lights.push([sp.x + sp.dir * sp.len * sp.e * 0.5, sp.y + sp.h / 2, 80, 0.4]);
+  for (const c of W.cores) lights.push([c.x, c.y, 80 + c.glow * 120, 0.45 + c.glow * 0.45]);
+  for (const m of W.movers) if (m.moving) lights.push([m.x + m.w / 2, m.y, 110, 0.5]);
   for (const m of W.memories) if (!m.got) lights.push([m.x, m.y, 150, 0.75]);
   for (const gh of G.ghosts) if (gh.phase === 'linger') lights.push([gh.x + gh.w / 2, gh.y + 10, 110, 0.5]);
   drawLighting(g, camX, camY, lights);
@@ -1608,6 +1954,8 @@ function renderPlay(g) {
   for (const [sx, sy, sw] of W.spikeArts) for (let x = sx + 40; x < sx + sw; x += 80) {
     const gr = g.createRadialGradient(x - camX, sy - 15 - camY, 0, x - camX, sy - 15 - camY, 60);
     gr.addColorStop(0, 'rgba(230,57,70,.12)'); gr.addColorStop(1, 'rgba(230,57,70,0)'); g.fillStyle = gr; g.fillRect(x - camX - 60, sy - 75 - camY, 120, 120); }
+  for (const l of W.lasers) if (l.live && l.box) drawBeamGlow(g, l, camX, camY);
+  for (const c of W.cores) if (c.glow > 0.02) tealGlow(g, c.x - camX, c.y - camY, 50 + c.glow * 40, 0.1 + c.glow * 0.16);
   for (const f of W.falls) if (f.head - f.tail > 4) {
     const y0 = f.tail - camY, y1 = f.head - camY, gr = g.createLinearGradient(f.x - camX - 50, 0, f.x - camX + 50, 0);
     gr.addColorStop(0, 'rgba(230,57,70,0)'); gr.addColorStop(0.5, 'rgba(230,57,70,.13)'); gr.addColorStop(1, 'rgba(230,57,70,0)');
@@ -1805,6 +2153,121 @@ function drawFall(g, f) {
       for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(f.x + (i - 2) * 12, f.end - 8 - Math.abs(Math.sin(G.t * 9 + i)) * 12, 3, 0, 7); g.fill(); } g.restore(); }
   }
 }
+/* ---------- Trang III drawables ---------- */
+function drawTurret(g, l) {
+  const T = ART.turret; if (!T) return;
+  g.save(); g.translate(l.x, l.y);
+  if (l.dir === 'left') g.scale(-1, 1); else if (l.dir === 'down') g.rotate(Math.PI / 2);
+  // local frame: barrel points +x, muzzle at the origin, base towards +y (left/right) or -x (down)
+  if (l.mount === 'niche') { g.fillStyle = 'rgba(10,8,7,.82)'; g.fillRect(-T.mx + 2, -T.my - 4, T.w + 4, T.h + 8);
+    g.strokeStyle = COL.ink; g.lineWidth = 2; g.strokeRect(-T.mx + 2, -T.my - 4, T.w + 4, T.h + 8); }
+  if (l.mount === 'gantry') { g.strokeStyle = '#2b2622'; g.lineWidth = 5; g.beginPath(); g.moveTo(-T.mx + 18, 0); g.lineTo(-T.mx - 30, 0); g.stroke(); }
+  g.drawImage(T.c, -T.mx, -T.my, T.w, T.h);
+  const a = l.live ? 0.9 : l.warn ? (Math.sin(G.t * 40) > 0 ? 0.7 : 0.15) : 0.2;   // lens
+  g.fillStyle = `rgba(255,70,80,${a})`; g.beginPath(); g.arc(-3, 0, 3.6, 0, 7); g.fill();
+  g.restore();
+}
+function drawGantry(g, l) {
+  g.save(); g.strokeStyle = '#2b2622'; g.fillStyle = '#3a332d'; g.lineWidth = 2;
+  const x0 = l.x - 64, x1 = l.x + 64, top = l.y - 70, foot = l.end || 240;
+  for (const x of [x0, x1]) { g.fillRect(x - 4, top, 8, foot - top); g.strokeRect(x - 4, top, 8, foot - top); }
+  g.fillRect(x0 - 8, top - 8, x1 - x0 + 16, 12); g.strokeRect(x0 - 8, top - 8, x1 - x0 + 16, 12);
+  g.beginPath(); g.moveTo(x0, top + 30); g.lineTo(x1, top + 4); g.moveTo(x1, top + 30); g.lineTo(x0, top + 4); g.stroke();
+  g.lineWidth = 4; g.beginPath(); g.moveTo(l.x - 30, top + 2); g.lineTo(l.x - 30, l.y); g.stroke();      // hanger for the turret
+  g.restore();
+}
+function drawBeam(g, l) {
+  const B = l.box; if (!B) return;
+  const vert = l.dir === 'down', x0 = vert ? l.x : l.x, y0 = l.y, x1 = vert ? l.x : l.end, y1 = vert ? l.end : l.y;
+  g.save(); g.lineCap = 'round';
+  if (l.live) {
+    const fl = 0.85 + Math.sin(G.t * 53) * 0.1 + Math.sin(G.t * 31) * 0.05;
+    for (const [w, c] of [[14, `rgba(230,57,70,${0.22 * fl})`], [6, `rgba(230,57,70,${0.85 * fl})`], [2, 'rgba(255,225,225,.95)']]) {
+      g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+    if (Math.random() < 0.5) addParticle(x1 + (Math.random() - .5) * 6, y1 + (Math.random() - .5) * 6, (Math.random() - .5) * 160, -40 - Math.random() * 100, 0.3, 1.4, Math.random() < 0.5 ? '#ffd0d0' : COL.red, 500);
+  } else {
+    // off: a faint dotted path so the danger is readable; a nervous flicker right before it fires
+    g.setLineDash(l.warn ? [10, 6] : [2, 10]); g.lineDashOffset = -G.t * 60;
+    g.strokeStyle = l.warn ? `rgba(230,57,70,${Math.sin(G.t * 40) > 0 ? 0.75 : 0.25})` : 'rgba(230,57,70,.22)';
+    g.lineWidth = l.warn ? 2.5 : 1.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  }
+  g.restore();
+}
+function drawBeamGlow(g, l, camX, camY) {
+  const B = l.box, vert = l.dir === 'down', R = 34;
+  const gr = vert ? g.createLinearGradient(B.x + 3 - camX - R, 0, B.x + 3 - camX + R, 0) : g.createLinearGradient(0, B.y + 3 - camY - R, 0, B.y + 3 - camY + R);
+  gr.addColorStop(0, 'rgba(230,57,70,0)'); gr.addColorStop(0.5, 'rgba(230,57,70,.2)'); gr.addColorStop(1, 'rgba(230,57,70,0)');
+  g.fillStyle = gr;
+  if (vert) g.fillRect(B.x + 3 - camX - R, B.y - camY, R * 2, B.h); else g.fillRect(B.x - camX, B.y + 3 - camY - R, B.w, R * 2);
+}
+function drawWallSpikes(g, sp) {
+  const P = ART.props.spikes, jit = sp.warn ? Math.sin(G.t * 90) * 1.6 : 0, ext = sp.len * sp.e + jit;
+  g.save(); g.translate(sp.x, sp.y + sp.h / 2); g.scale(sp.dir, 1); g.translate(ext, 0); g.rotate(Math.PI / 2);
+  // local: v = 0 at the tips, v = len at the base (inside the wall)
+  g.drawImage(P.c, -sp.h / 2 - 2, 0, sp.h + 4, sp.len);
+  g.restore();
+}
+function drawSpikeSlot(g, sp) {
+  g.save(); g.fillStyle = '#0d0b0a'; g.fillRect(sp.x - (sp.dir > 0 ? 4 : 0), sp.y, 4, sp.h);
+  g.fillStyle = sp.warn ? `rgba(230,57,70,${Math.sin(G.t * 40) > 0 ? 0.9 : 0.3})` : sp.out ? 'rgba(230,57,70,.7)' : 'rgba(120,110,100,.6)';
+  const bx = sp.x + (sp.dir > 0 ? -10 : 6); g.beginPath(); g.arc(bx, sp.y - 6, 3, 0, 7); g.fill();   // rhythm lamp
+  g.restore();
+}
+function drawGlassPane(g, x, y, w, h, a = 1) {
+  g.save(); g.globalAlpha = a;
+  const gr = g.createLinearGradient(x, 0, x + w, 0);
+  gr.addColorStop(0, 'rgba(150,215,208,.16)'); gr.addColorStop(0.45, 'rgba(210,245,240,.30)'); gr.addColorStop(1, 'rgba(120,190,182,.14)');
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.strokeStyle = 'rgba(230,255,250,.35)'; g.lineWidth = 2;
+  for (let yy = y - (y % 70); yy < y + h; yy += 70) { const a0 = Math.max(y, yy), a1 = Math.min(y + h, yy + 40);
+    if (a1 > a0) { g.beginPath(); g.moveTo(x + 6, a1); g.lineTo(x + w - 8, a0); g.stroke(); } }
+  g.strokeStyle = COL.ink; g.lineWidth = 2.5; g.strokeRect(x, y, w, h);
+  g.restore();
+}
+function drawGlass(g, W) {
+  if (W.glassBroken) {             // jagged stumps where the wall stood
+    g.save(); g.fillStyle = 'rgba(170,225,218,.35)'; g.strokeStyle = COL.ink; g.lineWidth = 2;
+    for (const r of W.glass) for (const [yy, d] of [[r.y, 1], [r.y + r.h, -1]]) {
+      g.beginPath(); g.moveTo(r.x, yy); for (let i = 0; i <= 4; i++) g.lineTo(r.x + i * r.w / 4, yy + d * (6 + hash2(i, r.y) * 16)); g.lineTo(r.x + r.w, yy); g.closePath(); g.fill(); g.stroke(); }
+    g.restore(); return;
+  }
+  for (const r of W.glass) drawGlassPane(g, r.x, r.y, r.w, r.h);
+}
+function drawMoverRig(g, m) {
+  g.save(); g.strokeStyle = 'rgba(28,24,20,.9)'; g.lineWidth = 2; g.setLineDash([5, 3]);
+  for (const x of [m.x + 12, m.x + m.w - 12]) { g.beginPath(); g.moveTo(x, m.chainTop); g.lineTo(x, m.y); g.stroke(); }
+  g.restore();
+}
+function drawMover(g, m) {
+  g.save(); g.strokeStyle = COL.ink; g.fillStyle = '#4a3f35'; g.lineWidth = 2.5;
+  g.fillRect(m.x, m.y, m.w, 18); g.strokeRect(m.x, m.y, m.w, 18);
+  g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 1; for (let x = m.x + 20; x < m.x + m.w; x += 20) { g.beginPath(); g.moveTo(x, m.y + 2); g.lineTo(x, m.y + 16); g.stroke(); }
+  g.fillStyle = condTrue(G.level, m.cond) ? COL.teal : '#8d877c'; g.fillRect(m.x + 4, m.y + 2, m.w - 8, 3);
+  g.fillStyle = '#2b2622'; for (const x of [m.x + 12, m.x + m.w - 12]) { g.beginPath(); g.arc(x, m.y, 3.5, 0, 7); g.fill(); }
+  g.restore();
+}
+function drawCore(g, c) {
+  const k = c.glow, bob = Math.sin(G.t * 2 + c.x) * 2;
+  g.save(); g.translate(c.x, c.y + bob);
+  g.fillStyle = '#3a332d'; g.strokeStyle = COL.ink; g.lineWidth = 2;
+  g.fillRect(-10, 26 - bob, 20, 18 + bob); g.strokeRect(-10, 26 - bob, 20, 18 + bob);      // pedestal down to the bridge
+  g.beginPath(); g.moveTo(0, -18); g.lineTo(10, 0); g.lineTo(0, 18); g.lineTo(-10, 0); g.closePath();
+  g.fillStyle = k > 0.05 ? `rgba(${Math.round(60 + 140 * k)},${Math.round(120 + 115 * k)},${Math.round(115 + 110 * k)},1)` : '#3b4a48';
+  g.fill(); g.stroke();
+  g.strokeStyle = `rgba(230,255,250,${0.25 + k * 0.6})`; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, -12); g.lineTo(5, 0); g.stroke();
+  g.restore();
+}
+/* the reflection on the far side of the glass: mirrored, a beat late, eyes a little too red */
+function drawReflection(g, W) {
+  const M = W.L.mirror, f = W.trail[0]; if (!M || !f || f.dead || W.glassBroken) return;
+  const cx = f.x + BODY_W / 2; if (cx < M.x0 || cx > M.x1) return;
+  const mx = 2 * M.cx - cx, near = clamp(1 - Math.abs(cx - M.cx) / (M.cx - M.x0), 0, 1);
+  const a = 0.16 + near * 0.3;
+  drawCharacter(g, 'ghost', mx, f.y + BODY_H, f.anim, f.frame, -f.facing, a, 1, G.t);
+  g.save(); g.globalAlpha = a * 1.6; g.fillStyle = COL.red;
+  for (const dx of [-4, 4]) { g.beginPath(); g.arc(mx + dx - f.facing * 3, f.y + 14, 1.3, 0, 7); g.fill(); }
+  g.restore();
+}
 function drawLantern(g, c) {
   const P = ART.props;
   drawProp(g, c.active ? P.lanternOn : P.lanternOff, c.x + 8, c.y + 2);
@@ -1826,6 +2289,11 @@ function drawDoor(g, d) {
 }
 function drawGate(g, gt, active) {
   const h = (gt.bottom - gt.top) * (1 - gt.open);
+  if (gt.glass) {                       // a glass panel that slides up into the wall
+    if (G.level.glassBroken) return;
+    if (h > 1) drawGlassPane(g, gt.x, gt.top, gt.w, h, 0.95);
+    return;
+  }
   g.save();
   g.fillStyle = '#3a3633'; g.fillRect(gt.x - 4, gt.top - 6, gt.w + 8, 8);
   g.strokeStyle = COL.ink; g.lineWidth = 2; g.strokeRect(gt.x - 4, gt.top - 6, gt.w + 8, 8);
@@ -1894,7 +2362,42 @@ function drawHUD(g) {
   }
   if (ART.mode === 'vector') { g.font = `14px ${FONT}`; g.fillStyle = 'rgba(244,239,230,.9)'; g.textAlign = 'right'; g.fillText('chế độ vẽ vector', VIEW_W - 18, VIEW_H - 40); }
   g.restore();
-  drawLevelChips(g, VIEW_W - 128, VIEW_H - 34);
+  if (G.level.sync) drawSyncHUD(g);
+  drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, VIEW_H - 34);
+}
+/* Trang III: energy cores + the rhythm bar counting down to the replay's press */
+function drawSyncHUD(g) {
+  const W = G.level, S = W.sync, lit = S.done ? 2 : S.ids.filter(id => condTrue(W, 'button:' + id)).length;
+  g.save(); inkBox(g, 12, 52, 222, 28);
+  g.font = `bold 15px ${FONT}`; g.textAlign = 'left'; g.fillStyle = COL.ink; g.fillText('Lõi Năng Lượng', 24, 71);
+  W.cores.forEach((c, i) => { const x = 160 + i * 26, k = S.done ? 1 : c.glow;
+    g.beginPath(); g.moveTo(x, 58); g.lineTo(x + 7, 66); g.lineTo(x, 74); g.lineTo(x - 7, 66); g.closePath();
+    g.fillStyle = k > 0.05 ? `rgba(0,168,150,${0.4 + k * 0.6})` : 'rgba(28,28,28,.25)'; g.fill(); g.strokeStyle = COL.ink; g.lineWidth = 1.2; g.stroke(); });
+  g.fillStyle = S.done ? COL.teal : COL.ink; g.fillText(`${lit}/2`, 204, 71);
+  // rhythm bar: a replaying ghost that once pressed a core button
+  let best = null;
+  for (const gh of G.ghosts) {
+    if (gh.phase !== 'play' || !gh.marks) continue;
+    for (const m of gh.marks) { if (!S.ids.includes(m.id)) continue; const r = (m.f - gh.i) * DT;
+      if (r > -0.9 && (!best || Math.abs(r) < Math.abs(best.r))) best = { r, id: m.id, gh }; }
+  }
+  if (best && !S.done) {
+    const other = S.ids.find(id => id !== best.id), bw = 440, bx = (VIEW_W - bw) / 2, by = 56;
+    inkBox(g, bx, by, bw, 46, 'rgba(203,192,173,.94)');
+    g.textAlign = 'center'; g.font = `bold 15px ${FONT}`; g.fillStyle = COL.ink;
+    const txt = best.r > 0 ? `♩ Bóng Ma giẫm ${best.id} sau ${best.r.toFixed(1)} giây — giẫm ${other} cùng lúc` : `♩ ${best.id} đã xuống — giẫm ${other} NGAY!`;
+    g.fillText(txt, VIEW_W / 2, by + 19);
+    const k = clamp(1 - best.r / 5, 0, 1), cx = bx + 20 + (bw - 40) * k;     // the ghost's beat travels to the mark
+    g.fillStyle = 'rgba(28,28,28,.25)'; g.fillRect(bx + 20, by + 30, bw - 40, 6);
+    const win = (bw - 40) * (S.win / 5); g.fillStyle = 'rgba(0,168,150,.55)'; g.fillRect(bx + bw - 20 - win, by + 27, win * 2, 12);
+    g.fillStyle = best.r > 0 ? COL.red : COL.teal; g.beginPath(); g.arc(Math.min(cx, bx + bw - 20), by + 33, 6, 0, 7); g.fill();
+    // metronome: tick on the last three beats
+    const beat = Math.ceil(best.r);
+    if (best.r > 0 && beat <= 3 && best.gh.beat !== beat) { best.gh.beat = beat; AudioSys.play('beat'); }
+    if (best.r <= 0 && best.gh.beat !== 0) { best.gh.beat = 0; AudioSys.play('beatHi'); }
+    const L = W.L; if (L.events && L.events.firstReplayBeat && !W.events.firstReplayBeat) { W.events.firstReplayBeat = true; say(SPEAKER.voice, L.events.firstReplayBeat, 'voice', 4); }
+  }
+  g.restore();
 }
 /* quick page select in a corner (for testing): click, or press 1 / 2 */
 function drawLevelChips(g, x, y) {
@@ -1934,7 +2437,7 @@ function drawPause(g) {
   g.fillStyle = 'rgba(9,7,6,.8)'; g.fillRect(0, 0, VIEW_W, VIEW_H);
   g.save(); g.textAlign = 'center'; g.fillStyle = GLOOM.text; g.font = `bold 44px ${FONT_T}`; g.fillText('Tạm Dừng', VIEW_W / 2, VIEW_H / 2 - 10);
   g.font = `18px ${FONT}`; g.fillText('Nhấn Esc hoặc Enter để tiếp tục · [M] bật/tắt nhạc', VIEW_W / 2, VIEW_H / 2 + 26);
-  g.fillText('Chọn trang nhanh: [1] Trang I · [2] Trang II', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
+  g.fillText('Chọn trang nhanh: [1] Trang I · [2] Trang II · [3] Trang III', VIEW_W / 2, VIEW_H / 2 + 54); g.restore();
 }
 function drawButton(g, x, y, w, h, label, hot) {
   inkBox(g, x, y, w, h, hot ? 'rgba(150,200,188,.96)' : GLOOM.parchment);
@@ -2028,7 +2531,7 @@ function renderTitle(g) {
   g.drawImage(vignette, 0, 0);
   g.save(); g.font = `italic 13px ${FONT}`; g.textAlign = 'right'; g.fillStyle = 'rgba(230,220,203,.55)';
   g.fillText('chọn trang nhanh (thử nghiệm)', VIEW_W - 16, 22); g.restore();
-  drawLevelChips(g, VIEW_W - 128, 30);
+  drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, 30);
   return { bx, by, bw, bh, hot };
 }
 function renderCutscene(g) {
@@ -2077,13 +2580,13 @@ function renderNext(g) {
   for (let i = 0; i < 3; i++) drawCharacter(g, 'ghost', VIEW_W / 2 - 120 + i * 120, 450 - i * 20, 'idle', (Math.floor(t * 6) + i) % 4, 1, 0.55, 1.2, t + i);
   drawMotes(g, 0, 0, t);
   g.save(); g.textAlign = 'center'; g.fillStyle = '#4fd1bf'; g.font = `italic 24px ${FONT}`;
-  g.fillText('— Trang III —', VIEW_W / 2, 170);
-  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText('Điệu Vũ Nghịch Lý', VIEW_W / 2, 224);
+  g.fillText('— Trang IV —', VIEW_W / 2, 170);
+  g.fillStyle = COL.ink; g.font = `bold 42px ${FONT_T}`; g.fillText('Lời Nguyền Lặp Lại', VIEW_W / 2, 224);
   g.font = `italic 20px ${FONT}`; g.fillStyle = '#2a231c';
   g.fillText('Trang bản thảo này vẫn đang được phác thảo...', VIEW_W / 2, 272);
-  g.font = `18px ${FONT}`; g.fillText('[Enter] chơi lại Trang II   ·   [Esc] về màn hình chính', VIEW_W / 2, 318);
+  g.font = `18px ${FONT}`; g.fillText('[Enter] chơi lại Trang III   ·   [Esc] về màn hình chính', VIEW_W / 2, 318);
   g.restore(); g.drawImage(vignette, 0, 0);
-  drawLevelChips(g, VIEW_W - 128, VIEW_H - 34);
+  drawLevelChips(g, VIEW_W - 12 - LEVELS.length * 58, VIEW_H - 34);
 }
 function renderLoading(g) {
   g.fillStyle = '#14110e'; g.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -2099,7 +2602,7 @@ function tick(dt) {
   G.menuT += dt;
   if (Input.pressed('mute')) AudioSys.toggleMute();
   if (G.scene !== 'loading') {
-    const ci = chipClicked(), want = Input.pressed('lv1') ? 0 : Input.pressed('lv2') ? 1 : ci;
+    const ci = chipClicked(), want = Input.pressed('lv1') ? 0 : Input.pressed('lv2') ? 1 : Input.pressed('lv3') ? 2 : ci;
     if (want >= 0) { jumpToLevel(want); Input.clear(); mouse.click = false; return; }
   }
   switch (G.scene) {
@@ -2116,7 +2619,7 @@ function tick(dt) {
     }
     case 'play': updatePlay(dt); AudioSys.recording(!!G.rec && !G.paused); break;
     case 'next':
-      if (Input.pressed('confirm')) startLevel(LEVEL2);
+      if (Input.pressed('confirm')) startLevel(LEVELS[LEVELS.length - 1]);
       else if (Input.pressed('pause')) { G.scene = 'title'; AudioSys.mode('title'); }
       break;
   }
@@ -2173,7 +2676,7 @@ async function boot() {
 
 /* test / automation hooks */
 window.CHRONO = {
-  G, ART, LEVEL1, LEVEL2, LEVELS, PHYS,
+  G, ART, LEVEL1, LEVEL2, LEVEL3, LEVELS, PHYS, DT,
   manual(on) { manual = !!on; },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   hold(a, on) { if (on) virtualHeld.add(a); else virtualHeld.delete(a); },
